@@ -600,7 +600,7 @@ export default function PlannerPage() {
               {!mapLoading && !mapError && mapRequest && mapLocations.length === 0 && (
                 <p className="planner-map-error" role="status">
                   {mapIssue?.lookupErrors
-                    ? `OpenStreetMap lookup failed for ${mapIssue.lookupErrors} of ${mapRequest.totalPlaces} itinerary stops.`
+                    ? `OpenStreetMap could not provide locations for ${mapIssue.lookupErrors} of ${mapRequest.totalPlaces} itinerary stops.`
                     : mapIssue?.notFound
                       ? `OpenStreetMap could not find any of these ${mapIssue.notFound} itinerary stops.`
                       : "No itinerary locations could be mapped for this plan."}

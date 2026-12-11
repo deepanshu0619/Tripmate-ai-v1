@@ -207,3 +207,38 @@ def test_map_locations_logs_upstream_request_failures(caplog, monkeypatch) -> No
     assert response.status_code == 200
     assert response.json()["lookupErrors"] == ["Gateway of India"]
     assert "Nominatim map lookup failed (ConnectError)" in caplog.text
+
+
+def test_map_locations_stops_after_nominatim_rate_limit(caplog, monkeypatch) -> None:
+    requested_places: list[str] = []
+    request = httpx.Request("GET", "https://nominatim.openstreetmap.org/search")
+    response = httpx.Response(629, request=request, headers={"Retry-After": "30"})
+    error = httpx.HTTPStatusError(
+        "Nominatim rate limited the request.",
+        request=request,
+        response=response,
+    )
+
+    def rate_limited_geocode(place: str, _destination: str):
+        requested_places.append(place)
+        raise error
+
+    monkeypatch.setattr(
+        planner_routes, "_cached_geocode_place", rate_limited_geocode
+    )
+
+    result = _client().post(
+        "/api/planner/map-locations",
+        json={
+            "destination": "Mumbai",
+            "places": [
+                {"day": 1, "name": "Gateway of India"},
+                {"day": 1, "name": "Marine Drive"},
+            ],
+        },
+    )
+
+    assert result.status_code == 200
+    assert requested_places == ["Gateway of India"]
+    assert result.json()["lookupErrors"] == ["Gateway of India", "Marine Drive"]
+    assert "HTTP 629 (Retry-After: 30)" in caplog.text

@@ -23,7 +23,10 @@ router = APIRouter(prefix="/api/planner", tags=["planner"])
 logger = logging.getLogger(__name__)
 _GEOCODE_LOCK = threading.Lock()
 _LAST_GEOCODE_REQUEST = 0.0
-_GEOCODE_USER_AGENT = "TripMatePlanner/1.0 (itinerary map)"
+_GEOCODE_MIN_INTERVAL_SECONDS = 2.0
+_GEOCODE_USER_AGENT = (
+    "TripMatePlanner/1.0 (+https://github.com/deepanshu0619/Tripmate-ai-v1)"
+)
 
 
 class PlanRequest(BaseModel):
@@ -48,7 +51,9 @@ class GeocodeRequest(BaseModel):
 def _geocode_place(place: str, destination: str) -> dict[str, Any] | None:
     global _LAST_GEOCODE_REQUEST
     with _GEOCODE_LOCK:
-        wait_seconds = 1.0 - (time.monotonic() - _LAST_GEOCODE_REQUEST)
+        wait_seconds = _GEOCODE_MIN_INTERVAL_SECONDS - (
+            time.monotonic() - _LAST_GEOCODE_REQUEST
+        )
         if wait_seconds > 0:
             time.sleep(wait_seconds)
         _LAST_GEOCODE_REQUEST = time.monotonic()
@@ -59,7 +64,10 @@ def _geocode_place(place: str, destination: str) -> dict[str, Any] | None:
                 "format": "jsonv2",
                 "limit": 1,
             },
-            headers={"User-Agent": _GEOCODE_USER_AGENT},
+            headers={
+                "User-Agent": _GEOCODE_USER_AGENT,
+                "Referer": "https://github.com/deepanshu0619/Tripmate-ai-v1",
+            },
             timeout=8.0,
         )
     response.raise_for_status()
@@ -171,15 +179,16 @@ def get_map_locations(
     not_found = []
     lookup_errors = []
     destination = payload.destination.strip()
-    for place in payload.places:
+    for index, place in enumerate(payload.places):
         name = place.name.strip()
         try:
             coordinates = _cached_geocode_place(name, destination)
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, httpx.HTTPStatusError):
                 logger.warning(
-                    "Nominatim map lookup failed with HTTP %s.",
+                    "Nominatim map lookup failed with HTTP %s (Retry-After: %s).",
                     exc.response.status_code,
+                    exc.response.headers.get("Retry-After", "not provided"),
                 )
             else:
                 logger.warning(
@@ -187,6 +196,16 @@ def get_map_locations(
                     type(exc).__name__,
                 )
             lookup_errors.append(name)
+            if (
+                isinstance(exc, httpx.HTTPStatusError)
+                and exc.response.status_code in {429, 629}
+            ):
+                lookup_errors.extend(
+                    pending.name.strip()
+                    for pending in payload.places[index + 1 :]
+                    if pending.name.strip()
+                )
+                break
             continue
         if coordinates is None:
             not_found.append(name)
