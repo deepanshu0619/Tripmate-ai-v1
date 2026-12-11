@@ -488,6 +488,54 @@
   margin-top: 13px;
 }
 
+.planner-agent-progress {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 13px 15px;
+  border: 1px solid #f1d8ca;
+  border-radius: 9px;
+  background: #fffaf6;
+  color: #4b3329;
+}
+
+.planner-progress-spinner {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 2px solid #f1d8ca;
+  border-top-color: #c74725;
+  border-radius: 50%;
+  animation: planner-progress-spin 850ms linear infinite;
+}
+
+.planner-agent-progress strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12px;
+}
+
+.planner-agent-progress p {
+  margin: 0;
+  color: #78645b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@keyframes planner-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planner-progress-spinner {
+    animation: none;
+  }
+}
+
 .planner-history {
   margin-top: 16px;
   border: 1px solid rgba(0, 0, 0, 0.07);
@@ -652,6 +700,21 @@ html[data-theme="dark"] .planner-map-loading {
   border-color: #3a3b38;
   background: #232423;
   color: #d0ccc4;
+}
+
+html[data-theme="dark"] .planner-agent-progress {
+  border-color: #61432f;
+  background: #2b241f;
+  color: #f0ede7;
+}
+
+html[data-theme="dark"] .planner-agent-progress p {
+  color: #bdb5aa;
+}
+
+html[data-theme="dark"] .planner-progress-spinner {
+  border-color: #61432f;
+  border-top-color: #e6a180;
 }
 
 html[data-theme="dark"] .planner-error,

@@ -242,6 +242,7 @@ export default function PlannerPage() {
   const [revisionChoice, setRevisionChoice] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
+  const [researching, setResearching] = useState(false);
   const [error, setError] = useState("");
   const [mapLocations, setMapLocations] = useState<PlannerMapLocation[]>([]);
   const [mapIssue, setMapIssue] = useState<{ notFound: number; lookupErrors: number } | null>(null);
@@ -393,6 +394,8 @@ export default function PlannerPage() {
 
   const submitApproval = async () => {
     if (!activeId || !result?.awaitingApproval || busy) return;
+    const isStartingResearch = result.stage === "confirmation" && !revisionChoice;
+    setResearching(isStartingResearch);
     setBusy(true);
     setError("");
     try {
@@ -421,6 +424,7 @@ export default function PlannerPage() {
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
+      setResearching(false);
       setBusy(false);
     }
   };
@@ -660,15 +664,31 @@ export default function PlannerPage() {
                 }
               >
                 {busy
-                  ? result.stage === "confirmation"
-                    ? "Confirming…"
-                    : "Updating the plan…"
+                  ? researching
+                    ? "Agents are researching…"
+                    : result.stage === "confirmation"
+                      ? revisionChoice
+                        ? "Updating request…"
+                        : "Confirming…"
+                      : "Updating the plan…"
                   : result.stage === "confirmation"
                     ? revisionChoice
                       ? "Cancel and edit the request"
                       : "Confirm and start planning"
                     : "Submit approval"}
               </button>
+              {researching && (
+                <div className="planner-agent-progress" role="status" aria-live="polite">
+                    <span className="planner-progress-spinner" aria-hidden="true" />
+                    <div>
+                      <strong>Your travel agents are working</strong>
+                      <p>
+                        TripMate is researching transport, stays, weather, and activities.
+                        This may take a few minutes. Your plan will appear here when the research is complete.
+                      </p>
+                    </div>
+                </div>
+              )}
             </section>
           )}
 

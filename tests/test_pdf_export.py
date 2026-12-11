@@ -4,6 +4,7 @@ import pdf
 from models import (
     BudgetBreakdown,
     FlightOption,
+    FlightSchedule,
     HotelOption,
     HotelTier,
     ItineraryDay,
@@ -35,6 +36,18 @@ def _plan() -> Plan:
     )
     return Plan(
         spec=spec,
+        flight_schedules=[
+            FlightSchedule(
+                flight_date=start,
+                flight_number="EA100",
+                airline="Example Air",
+                departure_iata="DEL",
+                departure_time=f"{start.isoformat()}T09:00:00+00:00",
+                arrival_iata="BOM",
+                arrival_time=f"{start.isoformat()}T11:00:00+00:00",
+                aircraft="Airbus A320",
+            )
+        ],
         transports=[
             TransportOption(
                 mode=TransportMode.FLIGHT,

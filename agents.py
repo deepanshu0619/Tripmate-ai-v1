@@ -17,6 +17,7 @@ from langgraph.types import Command, interrupt
 
 from models import (
     BudgetBreakdown,
+    FlightSchedule,
     HotelOption,
     HotelTier,
     ItineraryDay,
@@ -50,14 +51,25 @@ DAILY_COST_ESTIMATES_INR = {
 
 def _parse_mcp_result(result):
     """Parse MCP tool result which returns list of {type: 'text', text: 'json_string'}."""
+    if isinstance(result, str):
+        try:
+            return json.loads(result)
+        except json.JSONDecodeError:
+            return None
+    if isinstance(result, dict):
+        if "text" in result:
+            try:
+                return json.loads(result["text"])
+            except (json.JSONDecodeError, TypeError):
+                return None
+        return result
     if not result or not isinstance(result, list):
         return None
     for item in result:
         if isinstance(item, dict) and item.get("type") == "text" and "text" in item:
             try:
-                import json
                 return json.loads(item["text"])
-            except Exception:
+            except (json.JSONDecodeError, TypeError):
                 continue
     return None
 
@@ -68,6 +80,128 @@ def _get_tavily_results(result):
     if parsed and "results" in parsed:
         return parsed["results"]
     return []
+
+
+def _aviationstack_records(result) -> list[dict]:
+    parsed = _parse_mcp_result(result)
+    if not isinstance(parsed, dict) or parsed.get("ok") is not True:
+        detail = parsed.get("error") if isinstance(parsed, dict) else None
+        raise ValueError(detail or "AviationStack returned an invalid response.")
+    records = parsed.get("data")
+    if not isinstance(records, list):
+        raise ValueError("AviationStack returned an invalid data list.")
+    return [record for record in records if isinstance(record, dict)]
+
+
+def _airport_iata_codes(city: str) -> list[str]:
+    search = city.strip().split(",", 1)[0].strip()
+    if re.fullmatch(r"[A-Za-z]{3}", search):
+        return [search.upper()]
+
+    result = _run(
+        mcp_client.aviationstack_airports(
+            {"limit": 10, "offset": 0, "search": search}
+        )
+    )
+    codes = []
+    for airport in _aviationstack_records(result):
+        code = airport.get("iata_code")
+        if isinstance(code, str) and re.fullmatch(r"[A-Za-z]{3}", code.strip()):
+            codes.append(code.strip().upper())
+    return list(dict.fromkeys(codes))
+
+
+def _aviationstack_flight_schedules(
+    spec: TripSpec, warnings: list[str]
+) -> tuple[list[FlightSchedule], bool]:
+    if not config.AVIATION_STACK_API_KEY:
+        warnings.append(
+            "AviationStack schedules were skipped because "
+            "AVIATION_STACK_API_KEY is not configured."
+        )
+        return [], False
+
+    today = date.today()
+    if not (
+        today + timedelta(days=1)
+        <= spec.start_date
+        <= today + timedelta(days=365)
+    ):
+        warnings.append(
+            "AviationStack future schedules are available from tomorrow to "
+            "approximately 12 months ahead; this trip date was not queried."
+        )
+        return [], False
+
+    try:
+        departure_codes = _airport_iata_codes(spec.origin)[:3]
+        arrival_codes = set(_airport_iata_codes(spec.destination))
+        if not departure_codes or not arrival_codes:
+            warnings.append(
+                "AviationStack could not resolve the origin or destination to "
+                "airport IATA codes; schedule lookup was skipped."
+            )
+            return [], False
+
+        schedules = []
+        seen_flights = set()
+        queried = False
+        for departure_code in departure_codes:
+            result = _run(
+                mcp_client.aviationstack_future_schedule(
+                    {
+                        "airport_iata_code": departure_code,
+                        "schedule_type": "departure",
+                        "airline_iata": "",
+                        "date": spec.start_date.isoformat(),
+                        "number_of_flights": 100,
+                    }
+                )
+            )
+            flights = _aviationstack_records(result)
+            queried = True
+            for flight in flights:
+                arrival_code = flight.get("arrival_airport_code")
+                flight_number = flight.get("flight_number")
+                if (
+                    not isinstance(arrival_code, str)
+                    or arrival_code.upper() not in arrival_codes
+                    or not isinstance(flight_number, str)
+                    or not flight_number.strip()
+                ):
+                    continue
+                departure_time = flight.get("departure_scheduled_time")
+                arrival_time = flight.get("arrival_scheduled_time")
+                key = (flight_number.strip(), departure_time, arrival_time)
+                if key in seen_flights:
+                    continue
+                seen_flights.add(key)
+                schedules.append(
+                    FlightSchedule(
+                        flight_date=spec.start_date,
+                        flight_number=flight_number.strip(),
+                        airline=flight.get("airline")
+                        if isinstance(flight.get("airline"), str)
+                        else None,
+                        departure_iata=departure_code,
+                        departure_time=departure_time
+                        if isinstance(departure_time, str)
+                        else None,
+                        arrival_iata=arrival_code.upper(),
+                        arrival_time=arrival_time
+                        if isinstance(arrival_time, str)
+                        else None,
+                        aircraft=flight.get("aircraft")
+                        if isinstance(flight.get("aircraft"), str)
+                        else None,
+                    )
+                )
+                if len(schedules) == 8:
+                    return schedules, queried
+        return schedules, queried
+    except (mcp_client.MCPToolError, ValueError, TypeError, KeyError) as exc:
+        warnings.append(f"AviationStack schedule lookup unavailable: {exc}")
+        return [], False
 
 
 def _run(coro):
@@ -228,6 +362,37 @@ def _transport_markdown(transports: list[TransportOption]) -> str:
     lines = ["| Option | Total | Per Traveller | Source | Recommended |", "| --- | ---: | ---: | --- | :---: |"]
     for opt in transports:
         lines.append(f"| {opt.label} | {_money(opt.cost_inr)} | {_money(opt.cost_per_traveller_inr)} | {opt.source_url or ''} | {'Yes' if opt.recommended else 'No'} |")
+    return "\n".join(lines)
+
+
+def _flight_schedules_markdown(schedules: list[FlightSchedule]) -> str:
+    lines = [
+        "### Scheduled flights (AviationStack)",
+        "These are schedule details only; AviationStack does not provide fare quotes.",
+    ]
+    if not schedules:
+        lines.append("No route-matched scheduled flights were returned.")
+        return "\n".join(lines)
+
+    lines.extend(
+        [
+            "",
+            "| Flight | Airline | Date | Departure | Arrival | Aircraft |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    for flight in schedules:
+        departure = " ".join(
+            part for part in (flight.departure_iata, flight.departure_time) if part
+        )
+        arrival = " ".join(
+            part for part in (flight.arrival_iata, flight.arrival_time) if part
+        )
+        lines.append(
+            f"| {flight.flight_number} | {flight.airline or 'Not listed'} | "
+            f"{flight.flight_date.isoformat()} | {departure} | {arrival} | "
+            f"{flight.aircraft or 'Not listed'} |"
+        )
     return "\n".join(lines)
 
 
@@ -751,7 +916,14 @@ def flight_agent(state: TravelState) -> dict:
     research_budget = _research_budget(state)
 
     if not decision.needs_flight:
-        return {"flight_results": "Flight research skipped.", "transport_options": [], "selected_transport": "", "transport_meta": {}}
+        return {
+            "flight_results": "Flight research skipped.",
+            "transport_options": [],
+            "flight_schedules": [],
+            "selected_transport": "",
+            "transport_meta": {},
+            "used_aviationstack": False,
+        }
 
     transports = []
     warnings = []
@@ -784,17 +956,28 @@ def flight_agent(state: TravelState) -> dict:
         except Exception as e:
             warnings.append(f"Tavily flight search error: {e}")
 
+    flight_schedules, used_aviationstack = _aviationstack_flight_schedules(
+        spec, warnings
+    )
     if transports:
         cheapest = min(transports, key=lambda x: x.cost_inr or float("inf"))
         for t in transports:
             t.recommended = (t == cheapest)
 
+    flight_results = _transport_markdown(transports)
+    if used_aviationstack:
+        flight_results += "\n\n" + _flight_schedules_markdown(flight_schedules)
+
     return {
         "transport_options": [_dump(t) for t in transports],
+        "flight_schedules": [_dump(flight) for flight in flight_schedules],
         "selected_transport": transports[0].label if transports else "",
-        "transport_meta": {"warnings": warnings, "used_aviationstack": False},
-        "flight_results": _transport_markdown(transports),
-        "used_aviationstack": False,
+        "transport_meta": {
+            "warnings": warnings,
+            "used_aviationstack": used_aviationstack,
+        },
+        "flight_results": flight_results,
+        "used_aviationstack": used_aviationstack,
         "llm_calls": int(state.get("llm_calls", 0)) + llm_budget.used,
         "research_calls": int(state.get("research_calls", 0)) + research_budget.used,
         "warnings": list(dict.fromkeys(list(state.get("warnings", [])) + warnings)),
@@ -928,6 +1111,10 @@ def budget_agent(state: TravelState) -> dict:
     llm_budget = _llm_budget(state)
 
     transports = [TransportOption.model_validate(t) for t in state.get("transport_options", [])]
+    flight_schedules = [
+        FlightSchedule.model_validate(flight)
+        for flight in state.get("flight_schedules", [])
+    ]
     hotels = [HotelOption.model_validate(h) for h in state.get("hotel_options", [])]
     selected_transport = state.get("selected_transport")
     selected_hotel = state.get("selected_hotel")
@@ -1032,6 +1219,7 @@ def budget_agent(state: TravelState) -> dict:
     plan = Plan(
         spec=spec,
         transports=transports,
+        flight_schedules=flight_schedules,
         selected_transport=selected_transport or "",
         hotels=hotels,
         selected_hotel=selected_hotel,

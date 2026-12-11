@@ -10,6 +10,7 @@ class TravelState(MessagesState):
     supervisor_decision: dict[str, Any] | None
 
     transport_options: list[dict] = []
+    flight_schedules: list[dict] = []
     selected_transport: str = ""
     transport_meta: dict = {}
     flight_results: str = ""

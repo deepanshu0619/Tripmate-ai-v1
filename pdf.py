@@ -111,6 +111,36 @@ def build_pdf(plan: Plan) -> bytes:
     else:
         story.append(_para("No verified transport fare was found for this route.", body))
 
+    if plan.flight_schedules:
+        story.append(_para("Scheduled flights (AviationStack)", heading))
+        rows = [["Flight", "Airline", "Date", "Departure", "Arrival"]]
+        for flight in plan.flight_schedules:
+            departure = " ".join(
+                part
+                for part in (flight.departure_iata, flight.departure_time)
+                if part
+            )
+            arrival = " ".join(
+                part for part in (flight.arrival_iata, flight.arrival_time) if part
+            )
+            rows.append(
+                [
+                    flight.flight_number,
+                    flight.airline or "Not listed",
+                    flight.flight_date.isoformat(),
+                    departure,
+                    arrival,
+                ]
+            )
+        story.append(_table(rows, [28, 42, 26, 39, 39]))
+        story.append(
+            _para(
+                "Schedule details only; AviationStack does not provide fare quotes. "
+                "Confirm schedules with the airline before booking.",
+                small,
+            )
+        )
+
     story.append(_para("Places to stay", heading))
     rows = [["Option", "Area", "Tier", "Nightly", "Nights", "Total"]]
     for hotel in plan.hotels:

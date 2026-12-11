@@ -34,6 +34,17 @@ class FlightOption(BaseModel):
     source_url: str
 
 
+class FlightSchedule(BaseModel):
+    flight_date: date
+    flight_number: str
+    airline: str | None = None
+    departure_iata: str
+    departure_time: str | None = None
+    arrival_iata: str
+    arrival_time: str | None = None
+    aircraft: str | None = None
+
+
 class TrainOption(BaseModel):
     train_name: str
     train_number: str
@@ -156,6 +167,7 @@ class TripSpec(BaseModel):
 class Plan(BaseModel):
     spec: TripSpec
     transports: list[TransportOption] = []
+    flight_schedules: list[FlightSchedule] = []
     selected_transport: str = ""
     hotels: list[HotelOption] = []
     selected_hotel: Optional[str] = None
