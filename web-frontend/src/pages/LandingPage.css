@@ -259,3 +259,173 @@
   .landing *, .landing *::before, .landing *::after { scroll-behavior: auto; }
   .landing button:active:not(:disabled), .landing .landing-destination:hover img { transform: none; }
 }
+
+html[data-theme="dark"] .landing {
+  --landing-orange: #d98965;
+  --landing-ink: #f0ede7;
+  --landing-muted: #a49e95;
+  --landing-line: #30312f;
+  background: radial-gradient(ellipse at 50% 0, #1a1b1a 0, #121313 58%);
+  color: var(--landing-ink);
+}
+
+html[data-theme="dark"] .landing .landing-button-dark {
+  background: #e7e2d9;
+  color: #242422;
+}
+
+html[data-theme="dark"] .landing .landing-button-dark:hover {
+  background: #d4cdc2;
+}
+
+html[data-theme="dark"] .landing-world {
+  color: #c2a476;
+  opacity: 0.58;
+}
+
+html[data-theme="dark"] .landing-composer,
+html[data-theme="dark"] .landing-mini-chat,
+html[data-theme="dark"] .landing-preferences,
+html[data-theme="dark"] .landing-tour-link > span:first-child {
+  border-color: #30312f;
+  background: #1b1c1c;
+  color: var(--landing-ink);
+}
+
+html[data-theme="dark"] .landing-composer textarea,
+html[data-theme="dark"] .landing-mini-question {
+  color: var(--landing-ink);
+}
+
+html[data-theme="dark"] .landing-composer textarea::placeholder,
+html[data-theme="dark"] .landing-prompt-example,
+html[data-theme="dark"] .landing-mini-tags span {
+  color: #a49e95;
+}
+
+html[data-theme="dark"] .landing-prompt-field[data-example-visible="true"] textarea::placeholder {
+  color: transparent;
+}
+
+html[data-theme="dark"] .landing-starters button,
+html[data-theme="dark"] .landing-mini-question,
+html[data-theme="dark"] .landing-mini-tags span,
+html[data-theme="dark"] .landing-preferences > div span {
+  border-color: #3a3b38;
+  background: #232423;
+}
+
+html[data-theme="dark"] .landing-starters button:hover {
+  background: #30312f;
+  color: var(--landing-ink);
+}
+
+html[data-theme="dark"] .landing-feature-icon {
+  background: #232423;
+  color: #d9a080;
+}
+
+html[data-theme="dark"] .landing-destination-days,
+html[data-theme="dark"] .landing-destination-arrow {
+  background: #1b1c1cef;
+  color: var(--landing-ink);
+}
+
+html[data-theme="dark"] .landing-finale {
+  background: #191a19;
+}
+
+html[data-theme="dark"] .landing-photo-panel {
+  background: #232423;
+}
+
+html[data-theme="dark"] .landing .tw-walkthrough {
+  color: #f0ede7;
+}
+
+html[data-theme="dark"] .landing .tw-window,
+html[data-theme="dark"] .landing .tw-conversation,
+html[data-theme="dark"] .landing .tw-preview-layout,
+html[data-theme="dark"] .landing .tw-controls {
+  border-color: #30312f;
+  background: #171818;
+}
+
+html[data-theme="dark"] .landing .tw-window-bar,
+html[data-theme="dark"] .landing .tw-trip-preview {
+  border-color: #30312f;
+  background: #1d1e1d;
+}
+
+html[data-theme="dark"] .landing .tw-tab {
+  color: #a49e95;
+}
+
+html[data-theme="dark"] .landing .tw-tab:hover,
+html[data-theme="dark"] .landing .tw-tab-active {
+  border-color: #45443f;
+  background: #2b2c29;
+  color: #f0ede7;
+}
+
+html[data-theme="dark"] .landing .tw-tab-hint,
+html[data-theme="dark"] .landing .tw-preview-label,
+html[data-theme="dark"] .landing .tw-sample-label,
+html[data-theme="dark"] .landing .tw-eyebrow,
+html[data-theme="dark"] .landing .tw-step-description,
+html[data-theme="dark"] .landing .tw-chat-person,
+html[data-theme="dark"] .landing .tw-local-note,
+html[data-theme="dark"] .landing .tw-duration,
+html[data-theme="dark"] .landing .tw-map-caption,
+html[data-theme="dark"] .landing .tw-map-count,
+html[data-theme="dark"] .landing .tw-small-note,
+html[data-theme="dark"] .landing .tw-place-detail,
+html[data-theme="dark"] .landing .tw-day-title span,
+html[data-theme="dark"] .landing .tw-stop-time,
+html[data-theme="dark"] .landing .tw-other-days,
+html[data-theme="dark"] .landing .tw-preview-footnote,
+html[data-theme="dark"] .landing .tw-back,
+html[data-theme="dark"] .landing .tw-reset,
+html[data-theme="dark"] .landing .tw-progress {
+  color: #a49e95;
+}
+
+html[data-theme="dark"] .landing .tw-user-message,
+html[data-theme="dark"] .landing .tw-interest,
+html[data-theme="dark"] .landing .tw-edit-stop {
+  border-color: #3a3b38;
+  background: #252624;
+}
+
+html[data-theme="dark"] .landing .tw-duration,
+html[data-theme="dark"] .landing .tw-map-caption,
+html[data-theme="dark"] .landing .tw-map-count {
+  border-color: #3a3b38;
+  background: #1b1c1cef;
+}
+
+html[data-theme="dark"] .landing .tw-map {
+  background: #232423;
+}
+
+html[data-theme="dark"] .landing .tw-next {
+  background: #b96f50;
+  color: #fff;
+}
+
+html[data-theme="dark"] .hero-globe::after {
+  background: linear-gradient(#12131300, #121313);
+}
+
+html[data-theme="dark"] .hero-globe-fallback {
+  background: radial-gradient(circle at 34% 26%, #353631, #272825 50%, #1b1c1c);
+}
+
+html[data-theme="dark"] .hero-globe-card {
+  border-color: #30312f;
+  background: #1b1c1c;
+}
+
+html[data-theme="dark"] .hero-globe-card-label {
+  color: #f0ede7;
+}

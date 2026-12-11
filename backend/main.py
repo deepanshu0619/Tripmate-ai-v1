@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .auth_routes import router as auth_router
 from .config import FRONTEND_ORIGINS
 from .db import close_pool, init_pool
+from .planner_routes import router as planner_router
 
 
 @asynccontextmanager
@@ -32,6 +33,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(planner_router)
 
 
 @app.get("/api/health")

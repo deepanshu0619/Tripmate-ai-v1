@@ -5,7 +5,7 @@ Stores a human-readable log of each planner conversation (one row per thread in
 state is also checkpointed in the same database when ``DATABASE_URL`` is set.
 
 All writes are best-effort: if the database is unavailable the planner keeps
-working, and ``frontend.py`` surfaces the error without crashing.
+working, and the planner API reports persistence errors without crashing.
 """
 
 from __future__ import annotations
@@ -143,6 +143,27 @@ def list_conversations(user_id: str, limit: int = 15) -> list[dict[str, Any]]:
             (user_id, limit),
         ).fetchall()
     return list(rows or [])
+
+
+def get_conversation(conversation_id: str, user_id: str) -> dict[str, Any] | None:
+    with _get_pool().connection() as conn:
+        return conn.execute(
+            """
+            SELECT id, title, created_at, updated_at
+            FROM conversations
+            WHERE id = %s AND user_id = %s
+            """,
+            (conversation_id, user_id),
+        ).fetchone()
+
+
+def delete_conversation(conversation_id: str, user_id: str) -> bool:
+    with _get_pool().connection() as conn:
+        result = conn.execute(
+            "DELETE FROM conversations WHERE id = %s AND user_id = %s",
+            (conversation_id, user_id),
+        )
+    return result.rowcount > 0
 
 
 def get_messages(conversation_id: str, limit: int = 200) -> list[dict[str, Any]]:

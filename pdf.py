@@ -137,29 +137,57 @@ def build_pdf(plan: Plan) -> bytes:
         if not day.stops:
             story.append(_para("- No verified stop for this day.", body))
         for stop in day.stops:
+            details = []
+            if stop.scheduled_start:
+                details.append(stop.scheduled_start)
+            if stop.visit_duration_minutes:
+                details.append(f"allow {stop.visit_duration_minutes} min")
+            if stop.area_group:
+                details.append(f"area approx. {stop.area_group}")
+            if stop.travel_minutes_from_previous:
+                details.append(f"~{stop.travel_minutes_from_previous} min travel")
+            if stop.opening_hours:
+                details.append(f"hours: {stop.opening_hours}")
+            elif stop.scheduled_start:
+                details.append("confirm opening hours")
             if stop.entry_fee_inr is None:
                 fee = "fee not verified"
             elif stop.entry_fee_inr <= 0:
                 fee = "free (verified)"
+            elif stop.entry_fee_is_estimate:
+                fee = f"{_money(stop.entry_fee_inr)} per person (estimate)"
             else:
                 fee = f"{_money(stop.entry_fee_inr)} (verified)"
-            story.append(_para(f"- {stop.name}: {fee}", body))
+            schedule = f" ({'; '.join(details)})" if details else ""
+            story.append(_para(f"- {stop.name}{schedule}: {fee}", body))
         story.append(Spacer(1, 2))
 
     story.append(_para("Budget", heading))
     rows = [["Item", "Amount", "Basis"]]
-    for label, amount in (
-        ("Transport", plan.budget.transport_inr),
-        ("Hotel", plan.budget.hotel_inr),
-        ("Entry fees", plan.budget.entry_fees_inr),
-        ("Food", plan.budget.food_inr),
-        ("Local transport", plan.budget.local_transport_inr),
+    for label, amount, basis in (
+        ("Transport", plan.budget.transport_inr, "source-found fare; may change"),
+        ("Hotel", plan.budget.hotel_inr, "source-found rate; may change"),
+        ("Entry fees", plan.budget.entry_fees_inr, "includes estimates for unpriced stops"),
+        ("Food", plan.budget.food_inr, "estimate"),
+        ("Local transport", plan.budget.local_transport_inr, "estimate"),
     ):
         if amount is not None:
-            rows.append([label, _money(amount), ""])
-    total_label = "Verified partial total" if plan.budget.missing else "Verified total"
-    rows.append([total_label, _money(plan.budget.verified_total_inr), ""])
+            rows.append([label, _money(amount), basis])
+    total_label = (
+        "Estimated subtotal (incomplete)"
+        if plan.budget.missing
+        else "Estimated trip total"
+    )
+    rows.append([total_label, _money(plan.budget.estimated_total_inr), ""])
     story.append(_table(rows, [140, 70, 240]))
+    for estimate in plan.budget.estimates:
+        story.append(_para(f"- {estimate}", small))
+    story.append(
+        _para(
+            "Planning estimate only; actual prices, hours, and travel conditions can vary.",
+            small,
+        )
+    )
     for gap in plan.budget.missing:
         story.append(_para(f"- Missing: {gap}", small))
 

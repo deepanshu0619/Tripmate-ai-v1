@@ -1,0 +1,143 @@
+.itinerary-map-card {
+  margin: 18px 0 22px;
+  overflow: hidden;
+  border: 1px solid #e7e5e4;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.itinerary-map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.itinerary-map-heading h3 {
+  margin: 0;
+  color: #292524;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.itinerary-map-heading p {
+  margin: 3px 0 0;
+  color: #78716c;
+  font-size: 11px;
+}
+
+.itinerary-map-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #78716c;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.itinerary-map-legend > span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ea580c;
+}
+
+.itinerary-map-canvas {
+  width: 100%;
+  height: clamp(280px, 42vw, 410px);
+  background: #eeece7;
+}
+
+.itinerary-map-canvas .leaflet-container {
+  width: 100%;
+  height: 100%;
+  font-family: var(--font-sans), sans-serif;
+}
+
+.itinerary-map-marker-shell {
+  border: 0;
+  background: transparent;
+}
+
+.itinerary-map-marker {
+  display: grid;
+  width: 32px;
+  height: 38px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 4px;
+  background: #ea580c;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.32);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  transform: rotate(-45deg);
+}
+
+.itinerary-map-marker i {
+  display: block;
+  font-style: normal;
+  transform: rotate(45deg);
+}
+
+.itinerary-map-place-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 5px 16px 9px;
+  list-style: none;
+}
+
+.itinerary-map-place-list li {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 8px 0;
+  color: #57534e;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.itinerary-map-place-list li strong {
+  color: #78716c;
+  font-weight: 600;
+}
+
+.itinerary-map-place-number {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff0e8;
+  color: #c74725;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.itinerary-map-note {
+  margin: 0;
+  padding: 0 16px 13px;
+  color: #78716c;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+@media (max-width: 620px) {
+  .itinerary-map-heading {
+    padding: 12px;
+  }
+
+  .itinerary-map-canvas {
+    height: 300px;
+  }
+
+  .itinerary-map-place-list {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+}

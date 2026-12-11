@@ -42,6 +42,7 @@ class TravelState(MessagesState):
     revision_feedback: str = ""
     human_feedback: str = ""
     approved: bool = False
+    request_confirmed: bool = False
 
     warnings: list[str] = []
     assumptions: list[str] = []

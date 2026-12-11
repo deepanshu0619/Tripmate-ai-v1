@@ -4,6 +4,7 @@ import { Compass, ArrowRight } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { getErrorMessage } from "../lib/api";
 import { AuthImagePanel } from "../components/landing/AuthImagePanel";
+import { ThemeToggle } from "../components/ThemeToggle";
 import "./AuthPage.css";
 
 export default function SignupPage() {
@@ -16,7 +17,9 @@ export default function SignupPage() {
   const [searchParams] = useSearchParams();
   const pendingQuery = searchParams.get("q") || "";
 
-  const postAuthPath = pendingQuery ? `/planner?q=${encodeURIComponent(pendingQuery)}` : "/planner";
+  const postAuthPath = pendingQuery
+    ? `/landing?q=${encodeURIComponent(pendingQuery)}`
+    : "/landing";
   const loginLink = pendingQuery ? `/login?q=${encodeURIComponent(pendingQuery)}` : "/login";
 
   useEffect(() => {
@@ -56,6 +59,7 @@ export default function SignupPage() {
 
   return (
     <div className="auth-page">
+      <ThemeToggle className="theme-toggle--auth" />
       <div className="auth-split">
         <div className="auth-form-side">
           <div className="auth-form">

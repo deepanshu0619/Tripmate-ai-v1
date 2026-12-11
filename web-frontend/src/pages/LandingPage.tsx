@@ -1,10 +1,11 @@
 import React, { useRef, useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link, useSearchParams } from "react-router-dom";
 import { Compass, ArrowUp, ArrowUpRight, ArrowRight, MapPin, Play, Sparkles, Bookmark, SlidersHorizontal, Plane, BedDouble, Utensils, Check, Plus } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { TripWalkthrough } from "../components/landing/TripWalkthrough";
 import { HeroGlobe } from "../components/landing/HeroGlobe";
 import { CyclingPrompt } from "../components/landing/CyclingPrompt";
+import { ThemeToggle } from "../components/ThemeToggle";
 import { useHeroAnimation } from "../components/landing/useHeroAnimation";
 import { useScrollReveal } from "../components/landing/useScrollReveal";
 import "./LandingPage.css";
@@ -48,7 +49,8 @@ const RESEARCH = [
 ];
 
 export default function LandingPage() {
-  const [query, setQuery] = useState("");
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(() => searchParams.get("q") || "");
   const { isAuthenticated, loading } = useAuth();
   const navigate = useNavigate();
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -99,6 +101,7 @@ export default function LandingPage() {
           <a href="#destinations">Get inspired</a>
         </nav>
         <div className="landing-auth">
+          <ThemeToggle />
           {isAuthenticated ? (
             <Link to="/planner" className="landing-button landing-button-dark">My trips <ArrowUpRight size={15} aria-hidden="true" /></Link>
           ) : (

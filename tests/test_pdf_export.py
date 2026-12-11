@@ -89,7 +89,7 @@ def _plan() -> Plan:
         budget=BudgetBreakdown(
             transport_inr=10000,
             hotel_inr=3000,
-            verified_total_inr=13000,
+            estimated_total_inr=13000,
             feasible=True,
             missing=[],
         ),

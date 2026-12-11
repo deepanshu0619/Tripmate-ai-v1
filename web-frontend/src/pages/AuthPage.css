@@ -289,3 +289,19 @@
 @media (prefers-reduced-motion: reduce) {
   .auth-image-slide { transition: none; }
 }
+
+html[data-theme="dark"] .auth-page {
+  --auth-orange: #d98965;
+  --auth-ink: #f0ede7;
+  --auth-muted: #a49e95;
+  --auth-line: #30312f;
+  --auth-bg: #121313;
+}
+
+html[data-theme="dark"] .auth-input {
+  background: #1b1c1c;
+}
+
+html[data-theme="dark"] .auth-image-side {
+  background: #232423;
+}

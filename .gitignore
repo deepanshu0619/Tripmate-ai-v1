@@ -19,8 +19,6 @@ node_modules/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-frontend/vite.config.js
-frontend/vite.config.d.ts
 web-frontend/vite.config.js
 web-frontend/vite.config.d.ts
 

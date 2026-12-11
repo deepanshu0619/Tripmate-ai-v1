@@ -142,3 +142,71 @@ export const chatsApi = {
       params: cursor ? { cursor } : undefined,
     }),
 };
+
+export interface PlannerConversation {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlannerMessage {
+  role: "user" | "assistant";
+  content: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PlannerResult {
+  conversationId: string;
+  stage: "confirmation" | "draft" | "clarification" | "final";
+  text: string;
+  plan: Record<string, unknown> | null;
+  awaitingApproval: boolean;
+}
+
+export interface PlannerConversationDetail extends PlannerResult {
+  conversation: PlannerConversation;
+  messages: PlannerMessage[];
+}
+
+export interface PlannerMapStop {
+  day: number;
+  name: string;
+}
+
+export interface PlannerMapLocation extends PlannerMapStop {
+  latitude: number;
+  longitude: number;
+}
+
+export interface PlannerMapResponse {
+  locations: PlannerMapLocation[];
+  notFound: string[];
+  lookupErrors: string[];
+}
+
+export const plannerApi = {
+  list: () => api.get<PlannerConversation[]>("/api/planner/conversations"),
+  createPlan: (query: string) =>
+    api.post<PlannerResult>("/api/planner/plan", { query }),
+  mapLocations: (destination: string, places: PlannerMapStop[]) =>
+    api.post<PlannerMapResponse>("/api/planner/map-locations", {
+      destination,
+      places,
+    }),
+  get: (id: string) =>
+    api.get<PlannerConversationDetail>(`/api/planner/conversations/${encodeURIComponent(id)}`),
+  remove: (id: string) =>
+    api.delete<void>(`/api/planner/conversations/${encodeURIComponent(id)}`),
+  approval: (id: string, approved: boolean, feedback = "") =>
+    api.post<PlannerResult>(
+      `/api/planner/conversations/${encodeURIComponent(id)}/approval`,
+      { approved, feedback },
+    ),
+  pdf: (id: string) =>
+    api.get<Blob>(
+      `/api/planner/conversations/${encodeURIComponent(id)}/pdf`,
+      { responseType: "blob" },
+    ),
+};

@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: tripmate-ai-v1-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_ORIGINS
+        fromService:
+          type: web
+          name: tripmate-ai-v1-web
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: OPENWEATHER_API_KEY
+        sync: false
+
+  - type: web
+    name: tripmate-ai-v1-web
+    runtime: static
+    buildCommand: cd web-frontend && npm ci && npm run build
+    staticPublishPath: web-frontend/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        fromService:
+          type: web
+          name: tripmate-ai-v1-api
+          envVarKey: RENDER_EXTERNAL_URL

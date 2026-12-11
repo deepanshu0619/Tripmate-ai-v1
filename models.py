@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Optional
-from pydantic import BaseModel, Field
+from typing import Any, Optional
+from pydantic import BaseModel, Field, model_validator
 
 
 class TravelPreference(str, Enum):
@@ -92,7 +92,14 @@ class ItineraryStop(BaseModel):
     canonical: str
     type: str
     entry_fee_inr: Optional[float] = None
+    entry_fee_is_estimate: bool = False
     source_url: Optional[str] = None
+    notes: Optional[str] = None
+    area_group: Optional[str] = None
+    scheduled_start: Optional[str] = None
+    visit_duration_minutes: Optional[int] = None
+    travel_minutes_from_previous: Optional[int] = None
+    opening_hours: Optional[str] = None
 
 
 class ItineraryDay(BaseModel):
@@ -107,9 +114,27 @@ class BudgetBreakdown(BaseModel):
     entry_fees_inr: Optional[float] = None
     food_inr: Optional[float] = None
     local_transport_inr: Optional[float] = None
-    verified_total_inr: float
+    estimated_total_inr: float
+    estimates: list[str] = []
     feasible: Optional[bool] = None
     missing: list[str] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_legacy_total(cls, values: Any) -> Any:
+        if not isinstance(values, dict) or "verified_total_inr" not in values:
+            return values
+
+        values = values.copy()
+        values.setdefault("estimated_total_inr", values.pop("verified_total_inr"))
+        values["estimates"] = list(values.get("estimates", []))
+        values["estimates"].append(
+            "Legacy total retained; its cost categories have not been recalculated."
+        )
+        values["missing"] = list(values.get("missing", []))
+        values["missing"].append("Legacy budget categories have not been recalculated.")
+        values["feasible"] = None
+        return values
 
 
 class TripSpec(BaseModel):

@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from functools import lru_cache
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from langchain_core.messages import HumanMessage
+from langgraph.types import Command
+from pydantic import BaseModel, Field
+
+import chat_store
+import pdf
+from backend.auth_routes import get_current_user
+from graph import app as planner_graph
+from models import Plan
+
+router = APIRouter(prefix="/api/planner", tags=["planner"])
+_GEOCODE_LOCK = threading.Lock()
+_LAST_GEOCODE_REQUEST = 0.0
+_GEOCODE_USER_AGENT = "TripMatePlanner/1.0 (itinerary map)"
+
+
+class PlanRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=10_000)
+
+
+class ApprovalRequest(BaseModel):
+    approved: bool
+    feedback: str = Field(default="", max_length=4_000)
+
+
+class PlaceLookup(BaseModel):
+    day: int = Field(ge=1, le=60)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class GeocodeRequest(BaseModel):
+    destination: str = Field(min_length=1, max_length=120)
+    places: list[PlaceLookup] = Field(min_length=1, max_length=12)
+
+
+def _geocode_place(place: str, destination: str) -> dict[str, Any] | None:
+    global _LAST_GEOCODE_REQUEST
+    with _GEOCODE_LOCK:
+        wait_seconds = 1.0 - (time.monotonic() - _LAST_GEOCODE_REQUEST)
+        if wait_seconds > 0:
+            time.sleep(wait_seconds)
+        _LAST_GEOCODE_REQUEST = time.monotonic()
+        response = httpx.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={
+                "q": f"{place}, {destination}",
+                "format": "jsonv2",
+                "limit": 1,
+            },
+            headers={"User-Agent": _GEOCODE_USER_AGENT},
+            timeout=8.0,
+        )
+    response.raise_for_status()
+    matches = response.json()
+    if not matches:
+        return None
+    match = matches[0]
+    latitude = float(match["lat"])
+    longitude = float(match["lon"])
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        raise ValueError("Geocoding provider returned invalid coordinates.")
+    return {
+        "latitude": latitude,
+        "longitude": longitude,
+    }
+
+
+@lru_cache(maxsize=512)
+def _cached_geocode_place(place: str, destination: str) -> dict[str, Any] | None:
+    return _geocode_place(place, destination)
+
+
+def _conversation_or_404(conversation_id: str, user_id: str) -> dict[str, Any]:
+    conversation = chat_store.get_conversation(conversation_id, user_id)
+    if not conversation:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+    return conversation
+
+
+def _response_from_state(
+    values: dict[str, Any], interrupt: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    interrupt = interrupt or {}
+    awaiting_approval = bool(interrupt)
+    needs_clarification = bool(values.get("needs_clarification"))
+    if awaiting_approval:
+        if interrupt.get("approval_type") == "trip_confirmation":
+            stage = "confirmation"
+            text = interrupt.get("confirmation_summary", "")
+        else:
+            stage = "draft"
+            text = interrupt.get("draft_itinerary") or values.get("approval_request", "")
+    elif needs_clarification:
+        stage = "clarification"
+        text = values.get("final_response") or values.get("approval_request", "")
+    else:
+        stage = "final"
+        text = values.get("final_response") or values.get("approval_request", "")
+
+    return {
+        "stage": stage,
+        "text": text,
+        "plan": values.get("plan") or interrupt.get("plan"),
+        "awaitingApproval": awaiting_approval,
+    }
+
+
+def _result_response(result: dict[str, Any]) -> dict[str, Any]:
+    interrupts = result.get("__interrupt__", [])
+    interrupt = interrupts[0].value if interrupts else None
+    return _response_from_state(result, interrupt)
+
+
+def _graph():
+    if planner_graph is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The planner service is unavailable.",
+        )
+    return planner_graph
+
+
+@router.get("/conversations")
+def list_planner_conversations(
+    user: dict[str, Any] = Depends(get_current_user),
+) -> list[dict[str, Any]]:
+    return chat_store.list_conversations(user["id"])
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+def delete_planner_conversation(
+    conversation_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Response:
+    _conversation_or_404(conversation_id, user["id"])
+    graph = _graph()
+    graph.checkpointer.delete_thread(conversation_id)
+    if not chat_store.delete_conversation(conversation_id, user["id"]):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversation not found.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/map-locations")
+def get_map_locations(
+    payload: GeocodeRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    locations = []
+    not_found = []
+    lookup_errors = []
+    destination = payload.destination.strip()
+    for place in payload.places:
+        name = place.name.strip()
+        try:
+            coordinates = _cached_geocode_place(name, destination)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            lookup_errors.append(name)
+            continue
+        if coordinates is None:
+            not_found.append(name)
+            continue
+        locations.append({"day": place.day, "name": name, **coordinates})
+    return {
+        "locations": locations,
+        "notFound": not_found,
+        "lookupErrors": lookup_errors,
+    }
+
+
+@router.post("/plan")
+def create_plan(
+    payload: PlanRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    query = payload.query.strip()
+    if not query:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter a travel request first.",
+        )
+
+    conversation_id = f"{user['id']}_{uuid.uuid4().hex[:8]}"
+    result = _graph().invoke(
+        {
+            "messages": [HumanMessage(content=query)],
+            "user_id": user["id"],
+            "user_query": query,
+            "start_date_override": None,
+            "flight_results": "",
+            "hotel_results": "",
+            "weather_results": "",
+            "budget_results": "",
+            "itinerary": "",
+            "final_response": "",
+            "llm_calls": 0,
+            "research_calls": 0,
+            "revision_count": 0,
+        },
+        config={"configurable": {"thread_id": conversation_id}},
+    )
+    response = _result_response(result)
+    chat_store.ensure_conversation(conversation_id, user["id"], query)
+    chat_store.add_message(conversation_id, "user", query)
+    chat_store.add_message(
+        conversation_id,
+        "assistant",
+        response["text"] or result.get("supervisor_reasoning", ""),
+        {"stage": response["stage"], "agents": result.get("selected_agents", [])},
+    )
+    return {"conversationId": conversation_id, **response}
+
+
+@router.get("/conversations/{conversation_id}")
+def get_planner_conversation(
+    conversation_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    conversation = _conversation_or_404(conversation_id, user["id"])
+    snapshot = _graph().get_state(
+        {"configurable": {"thread_id": conversation_id}}
+    )
+    interrupt = None
+    for task in snapshot.tasks:
+        if task.interrupts:
+            interrupt = task.interrupts[0].value
+            break
+    response = _response_from_state(snapshot.values, interrupt)
+    messages = chat_store.get_messages(conversation_id)
+    return {
+        "conversation": conversation,
+        "messages": messages,
+        **response,
+    }
+
+
+@router.post("/conversations/{conversation_id}/approval")
+def submit_approval(
+    conversation_id: str,
+    payload: ApprovalRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    _conversation_or_404(conversation_id, user["id"])
+    feedback = payload.feedback.strip()
+    snapshot = _graph().get_state(
+        {"configurable": {"thread_id": conversation_id}}
+    )
+    approval_type = None
+    for task in snapshot.tasks:
+        if task.interrupts:
+            approval_type = task.interrupts[0].value.get("approval_type")
+            break
+    result = _graph().invoke(
+        Command(
+            resume={
+                "approved": payload.approved,
+                "feedback": feedback,
+            }
+        ),
+        config={"configurable": {"thread_id": conversation_id}},
+    )
+    if approval_type == "trip_confirmation":
+        user_message = (
+            "Confirmed trip details."
+            if payload.approved
+            else "Trip details not confirmed; user will update the request."
+        )
+    elif payload.approved:
+        user_message = "Approved the itinerary."
+    else:
+        user_message = f"Revise: {feedback}".strip()
+    response = _result_response(result)
+    chat_store.add_message(
+        conversation_id,
+        "user",
+        user_message,
+        {
+            "stage": (
+                "confirmation"
+                if approval_type == "trip_confirmation"
+                else "approval"
+            ),
+            "approved": payload.approved,
+        },
+    )
+    if response["text"]:
+        chat_store.add_message(
+            conversation_id,
+            "assistant",
+            response["text"],
+            {"stage": response["stage"]},
+        )
+    return {"conversationId": conversation_id, **response}
+
+
+@router.get("/conversations/{conversation_id}/pdf")
+def download_plan_pdf(
+    conversation_id: str,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Response:
+    _conversation_or_404(conversation_id, user["id"])
+    snapshot = _graph().get_state(
+        {"configurable": {"thread_id": conversation_id}}
+    )
+    plan_data = snapshot.values.get("plan")
+    if not plan_data:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No plan is available to export.",
+        )
+    plan = Plan.model_validate(plan_data)
+    filename = pdf.pdf_filename(plan)
+    return Response(
+        content=pdf.build_pdf(plan),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
