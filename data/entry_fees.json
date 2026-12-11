@@ -1,0 +1,756 @@
+{
+  "jaipur": [
+    {
+      "name": "Amber Fort",
+      "canonical": "amber fort",
+      "aliases": [
+        "amer fort",
+        "amber palace",
+        "amer palace"
+      ],
+      "notes": "Indian national entry; verify current price at the ASI counter."
+    },
+    {
+      "name": "Hawa Mahal",
+      "canonical": "hawa mahal",
+      "aliases": [
+        "palace of winds"
+      ],
+      "notes": "Exterior view is free."
+    },
+    {
+      "name": "City Palace",
+      "canonical": "city palace jaipur",
+      "aliases": [
+        "jaipur city palace"
+      ],
+      "notes": "Entry to the museum; royal quarters extra."
+    },
+    {
+      "name": "Jantar Mantar",
+      "canonical": "jantar mantar jaipur",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Nahargarh Fort",
+      "canonical": "nahargarh fort",
+      "aliases": [
+        "nahargarh"
+      ],
+      "notes": "Best at sunset; transport extra."
+    },
+    {
+      "name": "Albert Hall Museum",
+      "canonical": "albert hall museum",
+      "aliases": [
+        "albert hall"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Jaigarh Fort",
+      "canonical": "jaigarh fort",
+      "aliases": [
+        "jaigarh"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Jal Mahal",
+      "canonical": "jal mahal",
+      "aliases": [
+        "water palace"
+      ],
+      "notes": "Viewpoint only; no entry inside."
+    },
+    {
+      "name": "Patrika Gate",
+      "canonical": "patrika gate",
+      "aliases": [],
+      "notes": "Free; great for photos."
+    },
+    {
+      "name": "Birla Mandir",
+      "canonical": "birla mandir jaipur",
+      "aliases": [
+        "lakshmi narayan temple"
+      ],
+      "notes": "Free; shoes off."
+    },
+    {
+      "name": "Gaitor Ki Chhatriyan",
+      "canonical": "gaitor ki chhatriyan",
+      "aliases": [
+        "royal cenotaphs"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Sisodia Rani Garden",
+      "canonical": "sisodia rani garden",
+      "aliases": [
+        "sisodia garden"
+      ],
+      "notes": ""
+    }
+  ],
+  "delhi": [
+    {
+      "name": "India Gate",
+      "canonical": "india gate",
+      "aliases": [],
+      "notes": "Free public monument."
+    },
+    {
+      "name": "Red Fort",
+      "canonical": "red fort",
+      "aliases": [
+        "lal qila"
+      ],
+      "notes": "Indian national entry."
+    },
+    {
+      "name": "Qutub Minar",
+      "canonical": "qutub minar",
+      "aliases": [
+        "qutb minar"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Humayun's Tomb",
+      "canonical": "humayuns tomb",
+      "aliases": [
+        "humayun tomb"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Lotus Temple",
+      "canonical": "lotus temple",
+      "aliases": [
+        "bahai temple"
+      ],
+      "notes": "Free; closed Mondays."
+    },
+    {
+      "name": "Jama Masjid",
+      "canonical": "jama masjid delhi",
+      "aliases": [
+        "jama masjid"
+      ],
+      "notes": "Free entry; camera fee may apply."
+    },
+    {
+      "name": "Lodhi Garden",
+      "canonical": "lodhi garden",
+      "aliases": [
+        "lodhi gardens"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "National Museum",
+      "canonical": "national museum delhi",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Hauz Khas Village",
+      "canonical": "hauz khas",
+      "aliases": [
+        "hauz khas village"
+      ],
+      "notes": "Free to walk; cafes extra."
+    },
+    {
+      "name": "Chandni Chowk",
+      "canonical": "chandni chowk",
+      "aliases": [],
+      "notes": "Free; food walk extra."
+    }
+  ],
+  "agra": [
+    {
+      "name": "Taj Mahal",
+      "canonical": "taj mahal",
+      "aliases": [],
+      "notes": "Indian national entry; closed Fridays."
+    },
+    {
+      "name": "Agra Fort",
+      "canonical": "agra fort",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Fatehpur Sikri",
+      "canonical": "fatehpur sikri",
+      "aliases": [],
+      "notes": "About 40 km from Agra; transport extra."
+    },
+    {
+      "name": "Mehtab Bagh",
+      "canonical": "mehtab bagh",
+      "aliases": [],
+      "notes": "Sunset view of the Taj."
+    },
+    {
+      "name": "Itmad-ud-Daulah",
+      "canonical": "itmad ud daulah",
+      "aliases": [
+        "baby taj"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Akbar's Tomb",
+      "canonical": "akbars tomb",
+      "aliases": [
+        "sikandra"
+      ],
+      "notes": ""
+    }
+  ],
+  "udaipur": [
+    {
+      "name": "City Palace",
+      "canonical": "city palace udaipur",
+      "aliases": [
+        "udaipur city palace"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Lake Pichola Boat Ride",
+      "canonical": "lake pichola boat",
+      "aliases": [
+        "pichola boat"
+      ],
+      "notes": "Price varies by jetty; verify locally."
+    },
+    {
+      "name": "Jag Mandir",
+      "canonical": "jag mandir",
+      "aliases": [],
+      "notes": "Reached by boat; boat fare applies."
+    },
+    {
+      "name": "Sajjangarh Monsoon Palace",
+      "canonical": "sajjangarh palace",
+      "aliases": [
+        "monsoon palace"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Jagdish Temple",
+      "canonical": "jagdish temple",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Bagore ki Haveli",
+      "canonical": "bagore ki haveli",
+      "aliases": [],
+      "notes": "Evening dance show extra."
+    },
+    {
+      "name": "Fateh Sagar Lake",
+      "canonical": "fateh sagar lake",
+      "aliases": [
+        "fateh sagar"
+      ],
+      "notes": "Free to walk."
+    }
+  ],
+  "mumbai": [
+    {
+      "name": "Gateway of India",
+      "canonical": "gateway of india",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Elephanta Caves",
+      "canonical": "elephanta caves",
+      "aliases": [
+        "elephanta"
+      ],
+      "notes": "Ferry fare extra; closed Mondays."
+    },
+    {
+      "name": "Marine Drive",
+      "canonical": "marine drive",
+      "aliases": [
+        "queens necklace"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Chhatrapati Shivaji Terminus",
+      "canonical": "cst mumbai",
+      "aliases": [
+        "cst",
+        "victoria terminus"
+      ],
+      "notes": "Free exterior; active station."
+    },
+    {
+      "name": "Siddhivinayak Temple",
+      "canonical": "siddhivinayak",
+      "aliases": [],
+      "notes": "Free; queue times vary."
+    },
+    {
+      "name": "Juhu Beach",
+      "canonical": "juhu beach",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Sanjay Gandhi National Park",
+      "canonical": "sanjay gandhi national park",
+      "aliases": [
+        "sg national park"
+      ],
+      "notes": "Safari extra."
+    }
+  ],
+  "goa": [
+    {
+      "name": "Calangute Beach",
+      "canonical": "calangute beach",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Fort Aguada",
+      "canonical": "fort aguada",
+      "aliases": [],
+      "notes": "Free; lighthouse may charge a small fee."
+    },
+    {
+      "name": "Basilica of Bom Jesus",
+      "canonical": "basilica of bom jesus",
+      "aliases": [
+        "bom jesus"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Dudhsagar Falls",
+      "canonical": "dudhsagar falls",
+      "aliases": [
+        "dudhsagar"
+      ],
+      "notes": "Jeep safari extra; monsoon dependent."
+    },
+    {
+      "name": "Anjuna Flea Market",
+      "canonical": "anjuna flea market",
+      "aliases": [
+        "anjuna market"
+      ],
+      "notes": "Free entry; seasonal."
+    },
+    {
+      "name": "Chapora Fort",
+      "canonical": "chapora fort",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Palolem Beach",
+      "canonical": "palolem beach",
+      "aliases": [],
+      "notes": "Free."
+    }
+  ],
+  "varanasi": [
+    {
+      "name": "Kashi Vishwanath Temple",
+      "canonical": "kashi vishwanath",
+      "aliases": [
+        "vishwanath temple"
+      ],
+      "notes": "Free; security queue."
+    },
+    {
+      "name": "Dashashwamedh Ghat",
+      "canonical": "dashashwamedh ghat",
+      "aliases": [],
+      "notes": "Free; evening aarti."
+    },
+    {
+      "name": "Sarnath",
+      "canonical": "sarnath",
+      "aliases": [],
+      "notes": "Museum entry."
+    },
+    {
+      "name": "Manikarnika Ghat",
+      "canonical": "manikarnika ghat",
+      "aliases": [],
+      "notes": "Free; be respectful."
+    },
+    {
+      "name": "Assi Ghat",
+      "canonical": "assi ghat",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Ramnagar Fort",
+      "canonical": "ramnagar fort",
+      "aliases": [],
+      "notes": ""
+    }
+  ],
+  "bengaluru": [
+    {
+      "name": "Lalbagh Botanical Garden",
+      "canonical": "lalbagh",
+      "aliases": [
+        "lalbagh garden"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Cubbon Park",
+      "canonical": "cubbon park",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Bangalore Palace",
+      "canonical": "bangalore palace",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "ISKCON Temple",
+      "canonical": "iskcon bengaluru",
+      "aliases": [
+        "iskcon temple"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Tipu Sultan's Summer Palace",
+      "canonical": "tipu sultan summer palace",
+      "aliases": [
+        "tipu palace"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Ulsoor Lake",
+      "canonical": "ulsoor lake",
+      "aliases": [],
+      "notes": "Free."
+    }
+  ],
+  "hyderabad": [
+    {
+      "name": "Charminar",
+      "canonical": "charminar",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Golconda Fort",
+      "canonical": "golconda fort",
+      "aliases": [
+        "golconda"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Hussain Sagar",
+      "canonical": "hussain sagar",
+      "aliases": [
+        "tank bund"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Salar Jung Museum",
+      "canonical": "salar jung museum",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Chowmahalla Palace",
+      "canonical": "chowmahalla palace",
+      "aliases": [
+        "chowmahalla"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Ramoji Film City",
+      "canonical": "ramoji film city",
+      "aliases": [],
+      "notes": "Package price; verify online."
+    }
+  ],
+  "chennai": [
+    {
+      "name": "Marina Beach",
+      "canonical": "marina beach",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Fort St. George",
+      "canonical": "fort st george",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Kapaleeshwarar Temple",
+      "canonical": "kapaleeshwarar temple",
+      "aliases": [
+        "kapaleeshwarar"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Government Museum",
+      "canonical": "government museum chennai",
+      "aliases": [
+        "egmore museum"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "San Thome Basilica",
+      "canonical": "san thome basilica",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "DakshinaChitra",
+      "canonical": "dakshinachitra",
+      "aliases": [],
+      "notes": ""
+    }
+  ],
+  "kolkata": [
+    {
+      "name": "Victoria Memorial",
+      "canonical": "victoria memorial",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Howrah Bridge",
+      "canonical": "howrah bridge",
+      "aliases": [
+        "rabindra setu"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Dakshineswar Kali Temple",
+      "canonical": "dakshineswar",
+      "aliases": [
+        "dakshineswar temple"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Indian Museum",
+      "canonical": "indian museum kolkata",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Belur Math",
+      "canonical": "belur math",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Park Street",
+      "canonical": "park street",
+      "aliases": [],
+      "notes": "Free to walk; food extra."
+    }
+  ],
+  "amritsar": [
+    {
+      "name": "Golden Temple",
+      "canonical": "golden temple",
+      "aliases": [
+        "harmandir sahib",
+        "darbar sahib"
+      ],
+      "notes": "Free; langar free."
+    },
+    {
+      "name": "Jallianwala Bagh",
+      "canonical": "jallianwala bagh",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Wagah Border Ceremony",
+      "canonical": "wagah border",
+      "aliases": [
+        "wagah"
+      ],
+      "notes": "Free; transport extra."
+    },
+    {
+      "name": "Partition Museum",
+      "canonical": "partition museum",
+      "aliases": [],
+      "notes": ""
+    },
+    {
+      "name": "Gobindgarh Fort",
+      "canonical": "gobindgarh fort",
+      "aliases": [],
+      "notes": ""
+    }
+  ],
+  "kochi": [
+    {
+      "name": "Fort Kochi",
+      "canonical": "fort kochi",
+      "aliases": [],
+      "notes": "Free to walk."
+    },
+    {
+      "name": "Mattancherry Palace",
+      "canonical": "mattancherry palace",
+      "aliases": [
+        "dutch palace"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Chinese Fishing Nets",
+      "canonical": "chinese fishing nets",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Jew Town",
+      "canonical": "jew town",
+      "aliases": [
+        "jewish quarter"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Marine Drive",
+      "canonical": "marine drive kochi",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Hill Palace Museum",
+      "canonical": "hill palace museum",
+      "aliases": [
+        "hill palace"
+      ],
+      "notes": ""
+    }
+  ],
+  "shimla": [
+    {
+      "name": "Mall Road",
+      "canonical": "mall road shimla",
+      "aliases": [
+        "the mall"
+      ],
+      "notes": "Free; vehicles restricted."
+    },
+    {
+      "name": "Jakhoo Temple",
+      "canonical": "jakhoo temple",
+      "aliases": [
+        "jakhu temple"
+      ],
+      "notes": "Free; ropeway extra."
+    },
+    {
+      "name": "Kufri",
+      "canonical": "kufri",
+      "aliases": [],
+      "notes": "Free; activities extra."
+    },
+    {
+      "name": "Viceregal Lodge",
+      "canonical": "viceregal lodge",
+      "aliases": [
+        "rashtrapati niwas"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "The Ridge",
+      "canonical": "the ridge shimla",
+      "aliases": [
+        "ridge"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Christ Church",
+      "canonical": "christ church shimla",
+      "aliases": [],
+      "notes": "Free."
+    }
+  ],
+  "rishikesh": [
+    {
+      "name": "Laxman Jhula",
+      "canonical": "laxman jhula",
+      "aliases": [
+        "lakshman jhula"
+      ],
+      "notes": "Free."
+    },
+    {
+      "name": "Ram Jhula",
+      "canonical": "ram jhula",
+      "aliases": [],
+      "notes": "Free."
+    },
+    {
+      "name": "Triveni Ghat",
+      "canonical": "triveni ghat",
+      "aliases": [],
+      "notes": "Free; evening aarti."
+    },
+    {
+      "name": "Beatles Ashram",
+      "canonical": "beatles ashram",
+      "aliases": [
+        "chaurasi kutia"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "Neer Garh Waterfall",
+      "canonical": "neer garh waterfall",
+      "aliases": [
+        "neer garh"
+      ],
+      "notes": ""
+    },
+    {
+      "name": "White Water Rafting",
+      "canonical": "rafting rishikesh",
+      "aliases": [
+        "river rafting"
+      ],
+      "notes": "Price varies by stretch and season; verify locally."
+    }
+  ]
+}

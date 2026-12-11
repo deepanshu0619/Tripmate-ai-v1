@@ -1,0 +1,86 @@
+.planner-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.planner-toolbar {
+  display: flex;
+  flex: 0 0 56px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #fff;
+}
+
+.planner-brand,
+.planner-toolbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #17211d;
+  text-decoration: none;
+}
+
+.planner-brand {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.planner-brand-dot {
+  color: #e78351;
+}
+
+.planner-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.planner-toolbar-link {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.planner-toolbar-link:hover {
+  color: #397b63;
+}
+
+.planner-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}
+
+.planner-loading {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  color: #52635b;
+  font: 15px system-ui, sans-serif;
+}
+
+@media (max-width: 520px) {
+  .planner-toolbar {
+    padding: 0 14px;
+  }
+
+  .planner-toolbar-actions {
+    gap: 12px;
+  }
+
+  .planner-toolbar-link {
+    gap: 5px;
+    font-size: 12px;
+  }
+}

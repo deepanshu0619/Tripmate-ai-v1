@@ -1,86 +1,51 @@
-# pip install mcp requests
-
-
-from mcp.server.fastmcp import FastMCP
-import requests
 import os
-
-from dotenv import load_dotenv
-load_dotenv()
-
-mcp = FastMCP("Weather Server")
-
-
+import httpx
+from mcp.server.fastmcp import FastMCP
 
 OPENWEATHER_API_KEY = os.getenv("OPENWEATHER_API_KEY")
+BASE_URL = "https://api.openweathermap.org/data/2.5"
+
+mcp = FastMCP("weather")
+
 
 @mcp.tool()
-def get_current_weather(city: str):
-
-    response = requests.get(
-        "https://api.openweathermap.org/data/2.5/weather",
-        params={
-            "q": city,
-            "appid": OPENWEATHER_API_KEY,
-            "units": "metric"
-        }
-    )
-
-    data = response.json()
-
-    if response.status_code != 200:
-        return data
-
+async def get_current_weather(city: str) -> dict:
+    """Get current weather for a city."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(
+            f"{BASE_URL}/weather",
+            params={"q": city, "appid": OPENWEATHER_API_KEY, "units": "metric"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
     return {
         "city": data["name"],
         "temperature_c": data["main"]["temp"],
-        "feels_like_c": data["main"]["feels_like"],
-        "humidity": data["main"]["humidity"],
         "condition": data["weather"][0]["description"],
-        "wind_speed": data["wind"]["speed"]
+        "humidity": data["main"]["humidity"],
+        "wind_kph": data["wind"]["speed"] * 3.6,
     }
 
 
 @mcp.tool()
-def get_forecast(city: str):
-
-    url = (
-        "https://api.openweathermap.org/data/2.5/forecast"
-    )
-
-    params = {
-        "q": city,
-        "appid": OPENWEATHER_API_KEY,
-        "units": "metric"
-    }
-
-    response = requests.get(
-        url,
-        params=params
-    )
-
-    data = response.json()
-
-    forecast = []
-
-    # Return first 5 forecast entries
-    for item in data["list"][:5]:
-
-        forecast.append(
-            {
-                "datetime": item["dt_txt"],
-                "temperature": item["main"]["temp"],
-                "weather": item["weather"][0]["description"]
-            }
+async def get_forecast(city: str, days: int = 5) -> dict:
+    """Get weather forecast for a city (up to 5 days)."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(
+            f"{BASE_URL}/forecast",
+            params={"q": city, "appid": OPENWEATHER_API_KEY, "units": "metric", "cnt": days * 8},
         )
-
-    return {
-        "city": city,
-        "forecast": forecast
-    }
-
-
+        resp.raise_for_status()
+        data = resp.json()
+    days_out = []
+    for item in data["list"]:
+        days_out.append({
+            "dt": item["dt_txt"],
+            "temperature_c": item["main"]["temp"],
+            "condition": item["weather"][0]["description"],
+        })
+    return {"city": city, "forecast": days_out}
 
 
 if __name__ == "__main__":
-    mcp.run()
+    mcp.run(transport="stdio")

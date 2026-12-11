@@ -1,0 +1,144 @@
+import axios, { AxiosError } from "axios";
+
+import type {
+  ChatWidget,
+  Conversation,
+  ToolActivity,
+  Trip,
+  User,
+} from "../types";
+
+const TOKEN_KEY = "tripmate_token";
+
+export const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL ?? "",
+  headers: { "Content-Type": "application/json" },
+});
+
+export function getToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+type ErrorBody = {
+  error?: string;
+  message?: string;
+  detail?: string | Array<{ msg?: string }>;
+};
+
+export function getErrorMessage(error: unknown): string {
+  if (axios.isAxiosError(error)) {
+    const ax = error as AxiosError<ErrorBody>;
+    const body = ax.response?.data;
+    if (body) {
+      if (typeof body.error === "string") return body.error;
+      if (typeof body.message === "string") return body.message;
+      if (typeof body.detail === "string") return body.detail;
+      if (Array.isArray(body.detail)) {
+        const joined = body.detail
+          .map((item) => item?.msg)
+          .filter(Boolean)
+          .join(", ");
+        if (joined) return joined;
+      }
+    }
+    return ax.message ?? "Request failed";
+  }
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+api.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError) => {
+    if (error.response?.status === 401) {
+      setToken(null);
+    }
+    return Promise.reject(error);
+  },
+);
+
+export const authApi = {
+  me: () => api.get<{ user: User }>("/api/auth/me"),
+  login: (email: string, password: string) =>
+    api.post<{ user: User; token: string }>("/api/auth/login", {
+      email,
+      password,
+    }),
+  signup: (name: string, email: string, password: string) =>
+    api.post<{ user: User; token: string }>("/api/auth/signup", {
+      name,
+      email,
+      password,
+    }),
+  update: (updates: Partial<Pick<User, "name" | "email" | "picture">>) =>
+    api.patch<{ user: User }>("/api/auth/me", updates),
+};
+
+export const tripsApi = {
+  list: () => api.get<Trip[]>("/api/trips"),
+  get: (id: string) => api.get<Trip>(`/api/trips/${id}`),
+  create: (payload: Partial<Trip>) => api.post<Trip>("/api/trips", payload),
+  update: (id: string, payload: Partial<Trip>) =>
+    api.patch<Trip>(`/api/trips/${id}`, payload),
+  remove: (id: string) => api.delete(`/api/trips/${id}`),
+};
+
+export interface ApiMessage {
+  kind: "user" | "assistant";
+  id: string;
+  text: string;
+  widgets?: ChatWidget[];
+  toolActivities?: ToolActivity[];
+  error?: boolean;
+}
+
+export interface SendMessageResponse {
+  conversationId: string;
+  message: ApiMessage;
+}
+
+export interface MessagesResponse {
+  messages: ApiMessage[];
+  message: ApiMessage | null;
+}
+
+export const chatsApi = {
+  list: () => api.get<Conversation[]>("/api/chats"),
+  get: (id: string) => api.get<Conversation>(`/api/chats/${id}`),
+  send: (id: string, text: string) =>
+    api.post<SendMessageResponse>(`/api/chats/${id}/messages`, { text }),
+  approve: (id: string, approved: boolean, feedback = "") =>
+    api.post<SendMessageResponse>(`/api/chats/${id}/messages`, {
+      text: approved
+        ? "Approve the itinerary."
+        : feedback
+          ? `Revise: ${feedback}`
+          : "Revise the itinerary.",
+      approval: { approved, feedback },
+    }),
+  messages: (id: string, cursor?: string) =>
+    api.get<MessagesResponse>(`/api/chats/${id}/messages`, {
+      params: cursor ? { cursor } : undefined,
+    }),
+};
