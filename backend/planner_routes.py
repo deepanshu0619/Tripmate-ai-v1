@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 import chat_store
 import pdf
 from backend.auth_routes import get_current_user
+from config import GEOAPIFY_API_KEY
 from graph import app as planner_graph
 from models import Plan
 
@@ -48,7 +49,7 @@ class GeocodeRequest(BaseModel):
     places: list[PlaceLookup] = Field(min_length=1, max_length=12)
 
 
-def _geocode_place(place: str, destination: str) -> dict[str, Any] | None:
+def _nominatim_geocode_place(place: str, destination: str) -> dict[str, Any] | None:
     global _LAST_GEOCODE_REQUEST
     with _GEOCODE_LOCK:
         wait_seconds = _GEOCODE_MIN_INTERVAL_SECONDS - (
@@ -83,6 +84,45 @@ def _geocode_place(place: str, destination: str) -> dict[str, Any] | None:
         "latitude": latitude,
         "longitude": longitude,
     }
+
+
+def _geoapify_geocode_place(
+    place: str, destination: str
+) -> dict[str, Any] | None:
+    response = httpx.get(
+        "https://api.geoapify.com/v1/geocode/search",
+        params={
+            "text": f"{place}, {destination}",
+            "format": "json",
+            "limit": 1,
+            "apiKey": GEOAPIFY_API_KEY,
+        },
+        timeout=8.0,
+    )
+    response.raise_for_status()
+    response_data = response.json()
+    if not isinstance(response_data, dict):
+        raise ValueError("Geoapify returned an invalid response.")
+    results = response_data.get("results")
+    if not isinstance(results, list):
+        raise ValueError("Geoapify returned an invalid results list.")
+    if not results:
+        return None
+    result = results[0]
+    latitude = float(result["lat"])
+    longitude = float(result["lon"])
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        raise ValueError("Geoapify returned invalid coordinates.")
+    return {
+        "latitude": latitude,
+        "longitude": longitude,
+    }
+
+
+def _geocode_place(place: str, destination: str) -> dict[str, Any] | None:
+    if GEOAPIFY_API_KEY:
+        return _geoapify_geocode_place(place, destination)
+    return _nominatim_geocode_place(place, destination)
 
 
 @lru_cache(maxsize=512)
@@ -178,6 +218,7 @@ def get_map_locations(
     locations = []
     not_found = []
     lookup_errors = []
+    provider = "Geoapify" if GEOAPIFY_API_KEY else "Nominatim"
     destination = payload.destination.strip()
     for index, place in enumerate(payload.places):
         name = place.name.strip()
@@ -186,13 +227,15 @@ def get_map_locations(
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             if isinstance(exc, httpx.HTTPStatusError):
                 logger.warning(
-                    "Nominatim map lookup failed with HTTP %s (Retry-After: %s).",
+                    "%s map lookup failed with HTTP %s (Retry-After: %s).",
+                    provider,
                     exc.response.status_code,
                     exc.response.headers.get("Retry-After", "not provided"),
                 )
             else:
                 logger.warning(
-                    "Nominatim map lookup failed (%s).",
+                    "%s map lookup failed (%s).",
+                    provider,
                     type(exc).__name__,
                 )
             lookup_errors.append(name)

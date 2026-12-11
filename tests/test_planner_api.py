@@ -242,3 +242,53 @@ def test_map_locations_stops_after_nominatim_rate_limit(caplog, monkeypatch) -> 
     assert requested_places == ["Gateway of India"]
     assert result.json()["lookupErrors"] == ["Gateway of India", "Marine Drive"]
     assert "HTTP 629 (Retry-After: 30)" in caplog.text
+
+
+def test_geoapify_geocoding_uses_configured_key(monkeypatch) -> None:
+    calls: list[tuple[str, dict, float]] = []
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> dict:
+            return {"results": [{"lat": 18.922, "lon": 72.834}]}
+
+    def fake_get(url: str, params: dict, timeout: float) -> FakeResponse:
+        calls.append((url, params, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(planner_routes, "GEOAPIFY_API_KEY", "test-key")
+    monkeypatch.setattr(planner_routes.httpx, "get", fake_get)
+
+    coordinates = planner_routes._geocode_place("Gateway of India", "Mumbai")
+
+    assert coordinates == {"latitude": 18.922, "longitude": 72.834}
+    assert calls == [
+        (
+            "https://api.geoapify.com/v1/geocode/search",
+            {
+                "text": "Gateway of India, Mumbai",
+                "format": "json",
+                "limit": 1,
+                "apiKey": "test-key",
+            },
+            8.0,
+        )
+    ]
+
+
+def test_nominatim_remains_fallback_without_geoapify_key(monkeypatch) -> None:
+    monkeypatch.setattr(planner_routes, "GEOAPIFY_API_KEY", None)
+    monkeypatch.setattr(
+        planner_routes,
+        "_nominatim_geocode_place",
+        lambda place, destination: {
+            "latitude": 18.922,
+            "longitude": 72.834,
+        },
+    )
+
+    coordinates = planner_routes._geocode_place("Gateway of India", "Mumbai")
+
+    assert coordinates == {"latitude": 18.922, "longitude": 72.834}

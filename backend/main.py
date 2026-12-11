@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,6 +10,8 @@ from .auth_routes import router as auth_router
 from .config import FRONTEND_ORIGINS
 from .db import close_pool, init_pool
 from .planner_routes import router as planner_router
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 @asynccontextmanager

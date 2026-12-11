@@ -24,6 +24,8 @@ services:
         sync: false
       - key: OPENWEATHER_API_KEY
         sync: false
+      - key: GEOAPIFY_API_KEY
+        sync: false
       - key: AVIATION_STACK_API_KEY
         sync: false
 
