@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -19,6 +20,7 @@ from graph import app as planner_graph
 from models import Plan
 
 router = APIRouter(prefix="/api/planner", tags=["planner"])
+logger = logging.getLogger(__name__)
 _GEOCODE_LOCK = threading.Lock()
 _LAST_GEOCODE_REQUEST = 0.0
 _GEOCODE_USER_AGENT = "TripMatePlanner/1.0 (itinerary map)"
@@ -173,7 +175,17 @@ def get_map_locations(
         name = place.name.strip()
         try:
             coordinates = _cached_geocode_place(name, destination)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, httpx.HTTPStatusError):
+                logger.warning(
+                    "Nominatim map lookup failed with HTTP %s.",
+                    exc.response.status_code,
+                )
+            else:
+                logger.warning(
+                    "Nominatim map lookup failed (%s).",
+                    type(exc).__name__,
+                )
             lookup_errors.append(name)
             continue
         if coordinates is None:

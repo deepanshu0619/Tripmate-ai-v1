@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import httpx
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -187,3 +188,22 @@ def test_map_locations_rejects_too_many_place_lookups() -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_map_locations_logs_upstream_request_failures(caplog, monkeypatch) -> None:
+    def fail_geocode(_place: str, _destination: str):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(planner_routes, "_cached_geocode_place", fail_geocode)
+
+    response = _client().post(
+        "/api/planner/map-locations",
+        json={
+            "destination": "Mumbai",
+            "places": [{"day": 1, "name": "Gateway of India"}],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["lookupErrors"] == ["Gateway of India"]
+    assert "Nominatim map lookup failed (ConnectError)" in caplog.text
