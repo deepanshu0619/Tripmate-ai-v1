@@ -10,6 +10,7 @@ from .auth_routes import router as auth_router
 from .config import FRONTEND_ORIGINS
 from .db import close_pool, init_pool
 from .planner_routes import router as planner_router
+from .planner_routes import travel_router
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
@@ -37,6 +38,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(planner_router)
+app.include_router(travel_router)
 
 
 @app.get("/api/health")

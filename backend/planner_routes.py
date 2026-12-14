@@ -4,8 +4,9 @@ import logging
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -21,8 +22,11 @@ from graph import app as planner_graph
 from models import Plan
 
 router = APIRouter(prefix="/api/planner", tags=["planner"])
+travel_router = APIRouter(tags=["planner-compat"])
 logger = logging.getLogger(__name__)
 _GEOCODE_LOCK = threading.Lock()
+_THREAD_LOCKS_GUARD = threading.Lock()
+_THREAD_LOCKS: dict[str, tuple[threading.Lock, int]] = {}
 _LAST_GEOCODE_REQUEST = 0.0
 _GEOCODE_MIN_INTERVAL_SECONDS = 2.0
 _GEOCODE_USER_AGENT = (
@@ -32,6 +36,11 @@ _GEOCODE_USER_AGENT = (
 
 class PlanRequest(BaseModel):
     query: str = Field(min_length=1, max_length=10_000)
+    budget_mode: Literal["legacy", "modular"] = "legacy"
+
+
+class TravelRequest(PlanRequest):
+    pass
 
 
 class ApprovalRequest(BaseModel):
@@ -144,8 +153,18 @@ def _response_from_state(
     values: dict[str, Any], interrupt: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     interrupt = interrupt or {}
+    plan = values.get("plan") or interrupt.get("plan")
+    budget = plan.get("budget") if isinstance(plan, dict) else {}
+    if not isinstance(budget, dict):
+        budget = {}
     awaiting_approval = bool(interrupt)
     needs_clarification = bool(values.get("needs_clarification"))
+    spec = values.get("trip_spec") or values.get("parsed_request") or (
+        plan.get("spec") if isinstance(plan, dict) else {}
+    )
+    if not isinstance(spec, dict):
+        spec = {}
+    budget_status = budget.get("budget_status")
     if awaiting_approval:
         if interrupt.get("approval_type") == "trip_confirmation":
             stage = "confirmation"
@@ -163,8 +182,33 @@ def _response_from_state(
     return {
         "stage": stage,
         "text": text,
-        "plan": values.get("plan") or interrupt.get("plan"),
+        "plan": plan,
         "awaitingApproval": awaiting_approval,
+        "budgetMode": values.get("budget_mode") or budget.get("mode") or "legacy",
+        "accommodation": {
+            "bookingStatus": spec.get(
+                "accommodation_booking_status",
+                values.get("accommodation_booking_status", "unspecified"),
+            ),
+            "priceStatus": (
+                plan.get("accommodation_price_status")
+                if isinstance(plan, dict)
+                else None
+            )
+            or spec.get(
+                "accommodation_price_status",
+                values.get("accommodation_price_status", "unknown"),
+            ),
+            "priceInr": spec.get(
+                "accommodation_price_inr",
+                values.get("accommodation_price_inr"),
+            ),
+            "reportedPrice": spec.get(
+                "accommodation_price_text",
+                values.get("accommodation_price_text"),
+            ),
+        },
+        "budgetStatus": budget_status,
     }
 
 
@@ -183,6 +227,61 @@ def _graph():
     return planner_graph
 
 
+@contextmanager
+def _serialized_thread(thread_id: str):
+    with _THREAD_LOCKS_GUARD:
+        lock, references = _THREAD_LOCKS.get(thread_id, (threading.Lock(), 0))
+        _THREAD_LOCKS[thread_id] = (lock, references + 1)
+    lock.acquire()
+    try:
+        yield
+    finally:
+        lock.release()
+        with _THREAD_LOCKS_GUARD:
+            current_lock, references = _THREAD_LOCKS[thread_id]
+            if references == 1:
+                del _THREAD_LOCKS[thread_id]
+            else:
+                _THREAD_LOCKS[thread_id] = (current_lock, references - 1)
+
+
+def _run_new_plan(
+    query: str, budget_mode: str, user: dict[str, Any]
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    conversation_id = f"{user['id']}_{uuid.uuid4().hex[:8]}"
+    initial_state = {
+        "messages": [HumanMessage(content=query)],
+        "user_id": user["id"],
+        "user_query": query,
+        "start_date_override": None,
+        "budget_mode": budget_mode,
+        "flight_results": "",
+        "hotel_results": "",
+        "weather_results": "",
+        "budget_results": "",
+        "itinerary": "",
+        "final_response": "",
+        "llm_calls": 0,
+        "research_calls": 0,
+        "revision_count": 0,
+    }
+    with _serialized_thread(conversation_id):
+        result = _graph().invoke(
+            initial_state,
+            config={"configurable": {"thread_id": conversation_id}},
+        )
+    response = _result_response(result)
+    chat_store.ensure_conversation(conversation_id, user["id"], query)
+    chat_store.add_message(conversation_id, "user", query)
+    chat_store.add_message(
+        conversation_id,
+        "assistant",
+        response["text"] or result.get("supervisor_reasoning", ""),
+        {"stage": response["stage"], "agents": result.get("selected_agents", [])},
+    )
+    return conversation_id, result, response
+
+
 @router.get("/conversations")
 def list_planner_conversations(
     user: dict[str, Any] = Depends(get_current_user),
@@ -199,14 +298,15 @@ def delete_planner_conversation(
     conversation_id: str,
     user: dict[str, Any] = Depends(get_current_user),
 ) -> Response:
-    _conversation_or_404(conversation_id, user["id"])
-    graph = _graph()
-    graph.checkpointer.delete_thread(conversation_id)
-    if not chat_store.delete_conversation(conversation_id, user["id"]):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Conversation not found.",
-        )
+    with _serialized_thread(conversation_id):
+        _conversation_or_404(conversation_id, user["id"])
+        graph = _graph()
+        graph.checkpointer.delete_thread(conversation_id)
+        if not chat_store.delete_conversation(conversation_id, user["id"]):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found.",
+            )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -272,36 +372,34 @@ def create_plan(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Enter a travel request first.",
         )
-
-    conversation_id = f"{user['id']}_{uuid.uuid4().hex[:8]}"
-    result = _graph().invoke(
-        {
-            "messages": [HumanMessage(content=query)],
-            "user_id": user["id"],
-            "user_query": query,
-            "start_date_override": None,
-            "flight_results": "",
-            "hotel_results": "",
-            "weather_results": "",
-            "budget_results": "",
-            "itinerary": "",
-            "final_response": "",
-            "llm_calls": 0,
-            "research_calls": 0,
-            "revision_count": 0,
-        },
-        config={"configurable": {"thread_id": conversation_id}},
-    )
-    response = _result_response(result)
-    chat_store.ensure_conversation(conversation_id, user["id"], query)
-    chat_store.add_message(conversation_id, "user", query)
-    chat_store.add_message(
-        conversation_id,
-        "assistant",
-        response["text"] or result.get("supervisor_reasoning", ""),
-        {"stage": response["stage"], "agents": result.get("selected_agents", [])},
+    conversation_id, _, response = _run_new_plan(
+        query, payload.budget_mode, user
     )
     return {"conversationId": conversation_id, **response}
+
+
+@travel_router.post("/api/travel")
+def create_legacy_travel(
+    payload: TravelRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    query = payload.query.strip()
+    if not query:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter a travel request first.",
+        )
+    thread_id, state, response = _run_new_plan(query, payload.budget_mode, user)
+    return {
+        **response,
+        "conversationId": thread_id,
+        "thread_id": thread_id,
+        "answer": response["text"],
+        "flight_results": state.get("flight_results", ""),
+        "hotel_results": state.get("hotel_results", ""),
+        "itinerary": state.get("itinerary", ""),
+        "llm_calls": int(state.get("llm_calls", 0)),
+    }
 
 
 @router.get("/conversations/{conversation_id}")
@@ -310,9 +408,10 @@ def get_planner_conversation(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     conversation = _conversation_or_404(conversation_id, user["id"])
-    snapshot = _graph().get_state(
-        {"configurable": {"thread_id": conversation_id}}
-    )
+    with _serialized_thread(conversation_id):
+        snapshot = _graph().get_state(
+            {"configurable": {"thread_id": conversation_id}}
+        )
     interrupt = None
     for task in snapshot.tasks:
         if task.interrupts:
@@ -335,23 +434,29 @@ def submit_approval(
 ) -> dict[str, Any]:
     _conversation_or_404(conversation_id, user["id"])
     feedback = payload.feedback.strip()
-    snapshot = _graph().get_state(
-        {"configurable": {"thread_id": conversation_id}}
-    )
-    approval_type = None
-    for task in snapshot.tasks:
-        if task.interrupts:
-            approval_type = task.interrupts[0].value.get("approval_type")
-            break
-    result = _graph().invoke(
-        Command(
-            resume={
-                "approved": payload.approved,
-                "feedback": feedback,
-            }
-        ),
-        config={"configurable": {"thread_id": conversation_id}},
-    )
+    with _serialized_thread(conversation_id):
+        snapshot = _graph().get_state(
+            {"configurable": {"thread_id": conversation_id}}
+        )
+        approval_type = None
+        for task in snapshot.tasks:
+            if task.interrupts:
+                approval_type = task.interrupts[0].value.get("approval_type")
+                break
+        if approval_type is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This conversation is no longer waiting for a response.",
+            )
+        result = _graph().invoke(
+            Command(
+                resume={
+                    "approved": payload.approved,
+                    "feedback": feedback,
+                }
+            ),
+            config={"configurable": {"thread_id": conversation_id}},
+        )
     if approval_type == "trip_confirmation":
         user_message = (
             "Confirmed trip details."
@@ -392,9 +497,10 @@ def download_plan_pdf(
     user: dict[str, Any] = Depends(get_current_user),
 ) -> Response:
     _conversation_or_404(conversation_id, user["id"])
-    snapshot = _graph().get_state(
-        {"configurable": {"thread_id": conversation_id}}
-    )
+    with _serialized_thread(conversation_id):
+        snapshot = _graph().get_state(
+            {"configurable": {"thread_id": conversation_id}}
+        )
     plan_data = snapshot.values.get("plan")
     if not plan_data:
         raise HTTPException(

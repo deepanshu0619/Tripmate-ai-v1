@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+from time import sleep
 from types import SimpleNamespace
 
 import httpx
@@ -11,6 +14,7 @@ from backend import planner_routes
 def _client() -> TestClient:
     app = FastAPI()
     app.include_router(planner_routes.router)
+    app.include_router(planner_routes.travel_router)
     app.dependency_overrides[get_current_user] = lambda: {
         "id": "user-1",
         "name": "Test User",
@@ -24,9 +28,11 @@ def test_create_plan_returns_draft_and_persists_chat(monkeypatch) -> None:
     class FakeGraph:
         def invoke(self, input_value, config):
             assert input_value["user_id"] == "user-1"
+            assert input_value["budget_mode"] == "modular"
             assert config["configurable"]["thread_id"].startswith("user-1_")
             return {
                 "plan": {"destination": "Jaipur"},
+                "budget_mode": input_value["budget_mode"],
                 "__interrupt__": [
                     SimpleNamespace(
                         value={
@@ -51,7 +57,10 @@ def test_create_plan_returns_draft_and_persists_chat(monkeypatch) -> None:
 
     response = _client().post(
         "/api/planner/plan",
-        json={"query": "Plan a 3-day trip to Jaipur"},
+        json={
+            "query": "Plan a 3-day trip to Jaipur",
+            "budget_mode": "modular",
+        },
     )
 
     assert response.status_code == 200
@@ -59,13 +68,78 @@ def test_create_plan_returns_draft_and_persists_chat(monkeypatch) -> None:
     assert body["stage"] == "draft"
     assert body["text"] == "A draft itinerary"
     assert body["awaitingApproval"] is True
+    assert body["budgetMode"] == "modular"
     assert body["plan"] == {"destination": "Jaipur"}
     assert len([write for write in writes if write[0] == "message"]) == 2
 
 
+def test_legacy_travel_endpoint_preserves_response_fields(monkeypatch) -> None:
+    class FakeGraph:
+        def invoke(self, input_value, config):
+            return {
+                "trip_spec": {
+                    "accommodation_booking_status": "booked",
+                    "accommodation_price_status": "unknown",
+                    "accommodation_price_inr": None,
+                    "accommodation_price_text": None,
+                },
+                "hotel_results": "Accommodation was reported as booked.",
+                "flight_results": "No verified transport fare was found.",
+                "itinerary": "Draft itinerary",
+                "llm_calls": 2,
+                "budget_mode": input_value["budget_mode"],
+                "__interrupt__": [
+                    SimpleNamespace(
+                        value={
+                            "approval_type": "trip_confirmation",
+                            "confirmation_summary": "Confirm trip details.",
+                        }
+                    )
+                ],
+            }
+
+    monkeypatch.setattr(planner_routes, "planner_graph", FakeGraph())
+    monkeypatch.setattr(planner_routes.chat_store, "ensure_conversation", lambda *args: None)
+    monkeypatch.setattr(planner_routes.chat_store, "add_message", lambda *args, **kwargs: None)
+
+    response = _client().post(
+        "/api/travel",
+        json={"query": "3-day trip; accommodation is already booked"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["thread_id"] == body["conversationId"]
+    assert body["answer"] == "Confirm trip details."
+    assert body["flight_results"] == "No verified transport fare was found."
+    assert body["hotel_results"] == "Accommodation was reported as booked."
+    assert body["itinerary"] == "Draft itinerary"
+    assert body["llm_calls"] == 2
+    assert body["accommodation"]["bookingStatus"] == "booked"
+    assert body["accommodation"]["priceInr"] is None
+
+
+def test_create_plan_rejects_unknown_budget_mode() -> None:
+    response = _client().post(
+        "/api/planner/plan",
+        json={
+            "query": "Plan a 3-day trip to Jaipur",
+            "budget_mode": "unsupported",
+        },
+    )
+
+    assert response.status_code == 422
+
+
+def test_plan_request_defaults_to_existing_budget_mode() -> None:
+    request = planner_routes.PlanRequest(query="Plan a trip to Jaipur")
+
+    assert request.budget_mode == "legacy"
+
+
 def test_trip_confirmation_interrupt_is_returned_as_confirmation_stage() -> None:
     response = planner_routes._response_from_state(
-        {"needs_clarification": False},
+        {"needs_clarification": False, "budget_mode": "modular"},
         {
             "approval_type": "trip_confirmation",
             "confirmation_summary": "Confirm the Delhi to Goa request.",
@@ -76,6 +150,76 @@ def test_trip_confirmation_interrupt_is_returned_as_confirmation_stage() -> None
     assert response["text"] == "Confirm the Delhi to Goa request."
     assert response["awaitingApproval"] is True
     assert response["plan"] is None
+    assert response["budgetMode"] == "modular"
+
+
+def test_concurrent_approvals_on_one_thread_are_serialized(monkeypatch) -> None:
+    state_lock = Lock()
+
+    class FakeGraph:
+        def __init__(self) -> None:
+            self.waiting = True
+            self.active = 0
+            self.max_active = 0
+            self.invocations = 0
+
+        def get_state(self, _config):
+            with state_lock:
+                tasks = (
+                    [
+                        SimpleNamespace(
+                            interrupts=[
+                                SimpleNamespace(
+                                    value={"approval_type": "trip_confirmation"}
+                                )
+                            ]
+                        )
+                    ]
+                    if self.waiting
+                    else []
+                )
+                return SimpleNamespace(tasks=tasks)
+
+        def invoke(self, _command, config):
+            assert config["configurable"]["thread_id"] == thread_id
+            with state_lock:
+                self.active += 1
+                self.invocations += 1
+                self.max_active = max(self.max_active, self.active)
+            sleep(0.05)
+            with state_lock:
+                self.waiting = False
+                self.active -= 1
+            return {
+                "final_response": "Planning started.",
+                "needs_clarification": False,
+                "__interrupt__": [],
+            }
+
+    fake_graph = FakeGraph()
+    thread_id = "user-1_concurrent"
+    monkeypatch.setattr(planner_routes, "planner_graph", fake_graph)
+    monkeypatch.setattr(
+        planner_routes.chat_store,
+        "get_conversation",
+        lambda conversation_id, user_id: {"id": conversation_id}
+        if conversation_id == thread_id and user_id == "user-1"
+        else None,
+    )
+    monkeypatch.setattr(planner_routes.chat_store, "add_message", lambda *args, **kwargs: None)
+
+    def submit():
+        return _client().post(
+            f"/api/planner/conversations/{thread_id}/approval",
+            json={"approved": True, "feedback": ""},
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _index: submit(), range(2)))
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert fake_graph.max_active == 1
+    assert fake_graph.invocations == 1
 
 
 def test_conversation_lookup_is_scoped_to_signed_in_user(monkeypatch) -> None:
@@ -194,6 +338,7 @@ def test_map_locations_logs_upstream_request_failures(caplog, monkeypatch) -> No
     def fail_geocode(_place: str, _destination: str):
         raise httpx.ConnectError("connection refused")
 
+    monkeypatch.setattr(planner_routes, "GEOAPIFY_API_KEY", "test-key")
     monkeypatch.setattr(planner_routes, "_cached_geocode_place", fail_geocode)
 
     response = _client().post(
@@ -206,7 +351,7 @@ def test_map_locations_logs_upstream_request_failures(caplog, monkeypatch) -> No
 
     assert response.status_code == 200
     assert response.json()["lookupErrors"] == ["Gateway of India"]
-    assert "Nominatim map lookup failed (ConnectError)" in caplog.text
+    assert "Geoapify map lookup failed (ConnectError)" in caplog.text
 
 
 def test_map_locations_stops_after_nominatim_rate_limit(caplog, monkeypatch) -> None:

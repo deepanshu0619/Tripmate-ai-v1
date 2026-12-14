@@ -1,5 +1,6 @@
 import json
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import agents
 from models import BudgetBreakdown, HotelOption, HotelTier, TripSpec
@@ -359,11 +360,185 @@ def test_budget_includes_disclosed_daily_and_attraction_fee_estimates():
     assert budget["local_transport_inr"] == 4800
     assert budget["entry_fees_inr"] == 600
     assert budget["estimated_total_inr"] == 30400
+    assert budget["base_total_inr"] == 30400
+    assert budget["mode"] == "legacy"
     assert budget["feasible"] is True
     assert budget["missing"] == []
     assert "₹1,500 per traveller/day" in result["budget_results"]
     assert "Estimated trip total" in result["budget_results"]
     assert "Verified Total" not in result["budget_results"]
+
+    over_budget_spec = spec.model_copy(update={"budget_inr": 30000})
+    over_budget_state = {
+        **state,
+        "trip_spec": over_budget_spec.model_dump(mode="json"),
+        "entry_fees": [
+            {**stop, "notes": "Ferry fare may be extra"}
+            for stop in state["entry_fees"]
+        ],
+    }
+    over_budget_result = agents.budget_agent(over_budget_state)
+    over_budget = over_budget_result["budget"]
+
+    assert over_budget["estimated_total_inr"] == 30400
+    assert over_budget["budget_status"] == "over_budget"
+    assert over_budget["feasible"] is False
+    assert over_budget["budget_difference_inr"] == -400
+    assert over_budget["minimum_over_budget_inr"] == 400
+    assert over_budget["missing"]
+    assert "**Budget status: Over Budget**" in over_budget_result["budget_results"]
+    assert "Minimum known amount over budget: ₹400" in over_budget_result["budget_results"]
+
+
+def test_modular_budget_adds_buffer_and_recommends_without_changing_selection(
+    monkeypatch,
+):
+    start = date.today() + timedelta(days=2)
+    spec = TripSpec(
+        query="Trip from Delhi to Jaipur",
+        origin="Delhi",
+        destination="Jaipur",
+        origin_key="delhi",
+        destination_key="jaipur",
+        start_date=start,
+        end_date=start + timedelta(days=2),
+        days=3,
+        nights=2,
+        travellers=2,
+        budget_inr=33000,
+    )
+    selected_hotel = HotelOption(
+        name="Mid hotel",
+        area="Jaipur",
+        tier=HotelTier.MID,
+        nightly_inr=3000,
+        total_inr=6000,
+        source_url="https://example.com/mid-hotel",
+    )
+    cheaper_hotel = HotelOption(
+        name="Budget hotel",
+        area="Jaipur",
+        tier=HotelTier.BUDGET,
+        nightly_inr=2250,
+        total_inr=4500,
+        source_url="https://example.com/budget-hotel",
+    )
+
+    class FakeLLM:
+        def invoke(self, _messages):
+            return SimpleNamespace(
+                content=(
+                    "The lower-cost options may reduce trip spending while "
+                    "leaving the selected itinerary unchanged."
+                )
+            )
+
+    monkeypatch.setattr(agents.config, "get_llm", lambda: FakeLLM())
+    state = {
+        "trip_spec": spec.model_dump(mode="json"),
+        "budget_mode": "modular",
+        "transport_options": [
+            {
+                "mode": "flight",
+                "label": "Flight",
+                "details": {},
+                "cost_inr": 10000,
+                "cost_per_traveller_inr": 5000,
+                "source_url": "https://example.com/flight",
+                "recommended": True,
+            },
+            {
+                "mode": "train",
+                "label": "Train",
+                "details": {},
+                "cost_inr": 8500,
+                "cost_per_traveller_inr": 4250,
+                "source_url": "https://example.com/train",
+            },
+        ],
+        "selected_transport": "Flight",
+        "hotel_options": [
+            selected_hotel.model_dump(mode="json"),
+            cheaper_hotel.model_dump(mode="json"),
+        ],
+        "selected_hotel": selected_hotel.name,
+        "entry_fees": [
+            {
+                "name": "Patrika Gate",
+                "canonical": "patrika gate",
+                "type": "attraction",
+                "entry_fee_inr": 0,
+                "entry_fee_is_estimate": False,
+            }
+        ],
+        "itinerary_days": [],
+        "weather": {"city": "Jaipur", "available": False, "note": "Unavailable"},
+        "llm_calls": 0,
+    }
+
+    result = agents.budget_agent(state)
+    budget = result["budget"]
+
+    assert budget["base_total_inr"] == 29800
+    assert budget["contingency_rate"] == 0.1
+    assert budget["contingency_inr"] == 2980
+    assert budget["estimated_total_inr"] == 32780
+    assert budget["feasible"] is True
+    assert len(budget["alternatives"]) == 2
+    assert any("₹1,500" in item for item in budget["alternatives"])
+    assert any("₹8,100" in item for item in budget["alternatives"])
+    assert result["plan"]["selected_transport"] == "Flight"
+    assert result["plan"]["selected_hotel"] == "Mid hotel"
+    assert budget["recommendation_explanation"]
+    assert "Contingency (10%)" in result["budget_results"]
+
+    over_budget_spec = spec.model_copy(update={"budget_inr": 30000})
+    over_budget_state = {
+        **state,
+        "trip_spec": over_budget_spec.model_dump(mode="json"),
+        "entry_fees": [
+            {
+                **state["entry_fees"][0],
+                "notes": "Boat fare may be extra",
+            },
+            {
+                "name": "Unpriced stop",
+                "canonical": "unpriced stop",
+                "type": "attraction",
+                "entry_fee_inr": None,
+                "notes": "Admission price not found",
+            },
+        ],
+    }
+    over_budget_result = agents.budget_agent(over_budget_state)
+    over_budget = over_budget_result["budget"]
+
+    assert over_budget["budget_status"] == "over_budget"
+    assert over_budget["feasible"] is False
+    assert over_budget["budget_difference_inr"] == -2780
+    assert over_budget["minimum_over_budget_inr"] == 2780
+    assert "entry fee at Unpriced stop" in over_budget["missing"]
+    assert any("Food: ₹9,000 (estimated)" in item for item in over_budget["cost_drivers"])
+    assert any("Transport: ₹10,000 (researched/source-listed)" in item for item in over_budget["cost_drivers"])
+    assert "Estimated subtotal (incomplete)" in over_budget_result["budget_results"]
+    assert "Minimum known amount over budget: ₹2,780" in over_budget_result["budget_results"]
+    assert "Entry fees: incomplete" in over_budget_result["budget_results"]
+    assert over_budget_result["plan"]["selected_transport"] == "Flight"
+    assert over_budget_result["plan"]["selected_hotel"] == "Mid hotel"
+
+    incomplete_spec = spec.model_copy(update={"budget_inr": 35000})
+    incomplete_result = agents.budget_agent(
+        {
+            **over_budget_state,
+            "trip_spec": incomplete_spec.model_dump(mode="json"),
+        }
+    )
+    incomplete_budget = incomplete_result["budget"]
+
+    assert incomplete_budget["budget_status"] == "incomplete"
+    assert incomplete_budget["feasible"] is None
+    assert incomplete_budget["budget_difference_inr"] == 2220
+    assert incomplete_budget["minimum_over_budget_inr"] is None
 
 
 def test_legacy_budget_total_is_loaded_as_unverified():
@@ -413,6 +588,161 @@ def test_hotel_agent_does_not_add_a_fake_rate_when_research_is_empty(monkeypatch
     assert result["hotel_options"] == []
     assert result["selected_hotel"] is None
     assert "No verified hotel rate" in result["hotel_results"]
+
+
+def test_hotel_agent_converts_jpy_rates_to_inr_with_visible_provenance(monkeypatch):
+    start = date(2026, 12, 15)
+    spec = TripSpec(
+        query="3-day trip to Tokyo",
+        origin="Delhi",
+        destination="Tokyo",
+        origin_key="delhi",
+        destination_key="tokyo",
+        start_date=start,
+        end_date=start + timedelta(days=2),
+        days=3,
+        nights=2,
+        travellers=1,
+    )
+    captured_queries = []
+
+    async def search(query):
+        captured_queries.append(query)
+        return [
+            {
+                "type": "text",
+                "text": json.dumps(
+                    {
+                        "results": [
+                            {
+                                "title": "Hotel Gracery Shinjuku rates",
+                                "content": (
+                                    "Hotel Gracery Shinjuku: JPY 15,000 per night."
+                                ),
+                                "url": "https://example.com/hotel-gracery",
+                            }
+                        ]
+                    }
+                ),
+            }
+        ]
+
+    monkeypatch.setattr(agents.mcp_client, "tavily_search", search)
+    monkeypatch.setattr(
+        agents,
+        "_exchange_rate_to_inr",
+        lambda currency: (0.62, date(2026, 12, 11)),
+    )
+    result = agents.hotel_agent(
+        {
+            "trip_spec": spec.model_dump(mode="json"),
+            "supervisor_decision": {"needs_hotel": True},
+            "llm_calls": 0,
+            "research_calls": 0,
+        }
+    )
+
+    assert "JPY or INR" in captured_queries[0]
+    assert result["hotel_options"][0]["nightly_inr"] == 9300
+    assert result["hotel_options"][0]["total_inr"] == 18600
+    assert result["hotel_options"][0]["original_nightly_amount"] == 15000
+    assert result["hotel_options"][0]["original_currency"] == "JPY"
+    assert result["hotel_options"][0]["exchange_rate_to_inr"] == 0.62
+    assert "JPY 15,000" in result["hotel_results"]
+    assert "2026-12-11" in result["hotel_results"]
+
+
+def test_hotel_agent_skips_foreign_rate_when_conversion_is_unavailable(monkeypatch):
+    start = date(2026, 12, 15)
+    spec = TripSpec(
+        query="3-day trip to Tokyo",
+        origin="Delhi",
+        destination="Tokyo",
+        origin_key="delhi",
+        destination_key="tokyo",
+        start_date=start,
+        end_date=start + timedelta(days=2),
+        days=3,
+        nights=2,
+        travellers=1,
+    )
+
+    async def search(query):
+        return [
+            {
+                "type": "text",
+                "text": json.dumps(
+                    {
+                        "results": [
+                            {
+                                "title": "Hotel rates",
+                                "content": "JPY 15,000 per night",
+                                "url": "https://example.com/hotels",
+                            }
+                        ]
+                    }
+                ),
+            }
+        ]
+
+    def unavailable(currency):
+        raise agents.ExchangeRateUnavailable("unavailable")
+
+    monkeypatch.setattr(agents.mcp_client, "tavily_search", search)
+    monkeypatch.setattr(agents, "_exchange_rate_to_inr", unavailable)
+    result = agents.hotel_agent(
+        {
+            "trip_spec": spec.model_dump(mode="json"),
+            "supervisor_decision": {"needs_hotel": True},
+            "llm_calls": 0,
+            "research_calls": 0,
+        }
+    )
+
+    assert result["hotel_options"] == []
+    assert result["selected_hotel"] is None
+    assert "No verified hotel rate" in result["hotel_results"]
+    assert any("JPY" in warning for warning in result["hotel_meta"]["warnings"])
+
+
+def test_tokyo_itinerary_uses_curated_source_linked_places_when_search_fails(monkeypatch):
+    start = date(2026, 12, 15)
+    spec = TripSpec(
+        query="Plan a 3-day trip to Tokyo",
+        origin="Delhi",
+        destination="Tokyo",
+        origin_key="delhi",
+        destination_key="tokyo",
+        start_date=start,
+        end_date=start + timedelta(days=2),
+        days=3,
+        nights=2,
+        travellers=1,
+    )
+
+    async def search(query):
+        raise RuntimeError("Tavily unavailable")
+
+    monkeypatch.setattr(agents.mcp_client, "tavily_search", search)
+    result = agents.itinerary_agent(
+        {
+            "trip_spec": spec.model_dump(mode="json"),
+            "supervisor_decision": {"needs_itinerary": True},
+            "llm_calls": agents.config.LLM_MAX_CALLS_PER_PLAN,
+            "research_calls": 0,
+        }
+    )
+
+    assert all(day["stops"] for day in result["itinerary_days"])
+    names = {
+        stop["name"]
+        for day in result["itinerary_days"]
+        for stop in day["stops"]
+    }
+    assert {"Senso-ji Temple", "Meiji Jingu", "Tokyo National Museum"} <= names
+    assert "No verified places found" not in result["itinerary"]
+    assert "https://www.senso-ji.jp/" in result["itinerary"]
+    assert any("Attraction research failed" in warning for warning in result["warnings"])
 
 
 def test_itinerary_respects_known_closing_day_when_scheduler_does_not(monkeypatch):

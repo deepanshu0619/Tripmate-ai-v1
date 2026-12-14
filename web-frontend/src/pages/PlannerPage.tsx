@@ -18,6 +18,7 @@ import {
   type PlannerConversation,
   type PlannerMapLocation,
   type PlannerMapStop,
+  type PlannerBudgetMode,
   type PlannerMessage,
   type PlannerResult,
 } from "../lib/api";
@@ -29,8 +30,8 @@ const GUIDANCE = [
   "Starting city and destination",
   "Start date and end date, or trip length in days/nights",
   "Number of travellers",
-  "Total budget and currency (a bare amount like 15000 is treated as INR)",
-  "Preferences such as transport, hotel type, pace, and must-see activities",
+  "Total budget and currency (bare amounts are treated as INR; foreign currencies use reference rates)",
+  "Preferences such as transport, hotel type, pace, must-see activities, or no accommodation needed",
 ];
 
 function getMapRequest(plan: Record<string, unknown> | null) {
@@ -239,6 +240,7 @@ export default function PlannerPage() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<PlannerMessage[]>([]);
   const [result, setResult] = useState<PlannerResult | null>(null);
+  const [budgetMode, setBudgetMode] = useState<PlannerBudgetMode>("legacy");
   const [revisionChoice, setRevisionChoice] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
@@ -315,6 +317,7 @@ export default function PlannerPage() {
     setActiveId(null);
     setMessages([]);
     setResult(null);
+    setBudgetMode("legacy");
     setFeedback("");
     setRevisionChoice(false);
     setError("");
@@ -328,9 +331,10 @@ export default function PlannerPage() {
     setMessages([]);
     setResult(null);
     try {
-      const { data } = await plannerApi.createPlan(query.trim());
+      const { data } = await plannerApi.createPlan(query.trim(), budgetMode);
       setActiveId(data.conversationId);
       setResult(data);
+      setBudgetMode(data.budgetMode);
       setMessages(appendMessages([], [
         { role: "user", content: query.trim() },
         { role: "assistant", content: data.text },
@@ -351,6 +355,7 @@ export default function PlannerPage() {
       setActiveId(conversation.id);
       setMessages(data.messages);
       setResult(data);
+      setBudgetMode(data.budgetMode);
       setQuery("");
       setFeedback("");
       setRevisionChoice(false);
@@ -543,6 +548,31 @@ export default function PlannerPage() {
               rows={4}
               disabled={busy}
             />
+            <fieldset className="planner-budget-mode" disabled={busy}>
+              <legend>Budget calculation</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="budget-mode"
+                  value="legacy"
+                  checked={budgetMode === "legacy"}
+                  onChange={() => setBudgetMode("legacy")}
+                />
+                Current budget
+                <span>Existing calculation</span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="budget-mode"
+                  value="modular"
+                  checked={budgetMode === "modular"}
+                  onChange={() => setBudgetMode("modular")}
+                />
+                Enhanced budget
+                <span>10% contingency and cheaper researched suggestions</span>
+              </label>
+            </fieldset>
             <div className="planner-guidance" role="note">
               <strong>For a better plan, include:</strong>
               <ul>
@@ -580,6 +610,50 @@ export default function PlannerPage() {
                 <MarkdownText text={result.text} />
               ) : (
                 <p className="planner-muted">No plan details are available for this thread yet.</p>
+              )}
+              {result.accommodation?.bookingStatus === "booked" && (
+                <div className="planner-accommodation-status" role="status">
+                  <strong>Accommodation reported as booked</strong>
+                  <p>
+                    Hotel research was skipped. TripMate has not independently verified
+                    the booking.
+                  </p>
+                  {result.accommodation.priceStatus === "user_reported_unverified" && (
+                    <p>
+                      User-reported price: {result.accommodation.reportedPrice || "provided"}
+                      {result.accommodation.priceInr !== null
+                        ? " (included in the partial budget, unverified)."
+                        : " (not converted or included in the INR budget)."}
+                    </p>
+                  )}
+                  {result.accommodation.priceStatus === "unknown" && (
+                    <p>
+                      Accommodation cost is unknown and excluded from the total; the
+                      budget remains incomplete.
+                    </p>
+                  )}
+                </div>
+              )}
+              {result.accommodation?.bookingStatus === "not_needed" && (
+                <div className="planner-accommodation-status" role="status">
+                  <strong>Accommodation not needed</strong>
+                  <p>
+                    Hotel research was skipped as requested. No accommodation cost is
+                    included in the budget.
+                  </p>
+                </div>
+              )}
+              {(result.accommodation?.bookingStatus === "partial"
+                || result.accommodation?.bookingStatus === "ambiguous") && (
+                <div className="planner-accommodation-status" role="status">
+                  Accommodation details need clarification; research has not started.
+                </div>
+              )}
+              {result.budgetStatus === "incomplete" && (
+                <div className="planner-budget-incomplete" role="status">
+                  Budget incomplete: one or more costs are unknown or unverified.
+                  The shown subtotal is not a confirmed total.
+                </div>
               )}
               {mapLoading && (
                 <div className="planner-map-loading" role="status">Locating itinerary stops for the map…</div>
@@ -687,8 +761,12 @@ export default function PlannerPage() {
                     <div>
                       <strong>Your travel agents are working</strong>
                       <p>
-                        TripMate is researching transport, stays, weather, and activities.
-                        This may take a few minutes. Your plan will appear here when the research is complete.
+                        {result.accommodation?.bookingStatus === "booked"
+                          ? "TripMate is researching transport, weather, and activities. Hotel research is skipped because you reported accommodation as booked."
+                          : result.accommodation?.bookingStatus === "not_needed"
+                            ? "TripMate is researching transport, weather, and activities. Hotel research is skipped because you said accommodation is not needed."
+                            : "TripMate is researching transport, stays, weather, and activities."}
+                        {" "}This may take a few minutes. Your plan will appear here when the research is complete.
                       </p>
                     </div>
                 </div>

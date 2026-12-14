@@ -752,5 +752,70 @@
       ],
       "notes": "Price varies by stretch and season; verify locally."
     }
+  ],
+  "tokyo": [
+    {
+      "name": "Senso-ji Temple",
+      "canonical": "senso-ji temple",
+      "aliases": ["Sensoji", "Asakusa Kannon Temple"],
+      "notes": "Check the official site for current visitor information.",
+      "source_url": "https://www.senso-ji.jp/"
+    },
+    {
+      "name": "Meiji Jingu",
+      "canonical": "meiji jingu",
+      "aliases": ["Meiji Shrine"],
+      "notes": "Check the official site for current visitor information.",
+      "source_url": "https://www.meijijingu.or.jp/en/"
+    },
+    {
+      "name": "Tokyo National Museum",
+      "canonical": "tokyo national museum",
+      "aliases": [],
+      "notes": "Check the official site for current exhibitions and admission.",
+      "source_url": "https://www.tnm.jp/?lang=en"
+    },
+    {
+      "name": "Shinjuku Gyoen National Garden",
+      "canonical": "shinjuku gyoen",
+      "aliases": ["Shinjuku Gyoen"],
+      "notes": "Check the official site for current opening days and admission.",
+      "source_url": "https://policies.env.go.jp/national-garden/shinjukugyoen/"
+    },
+    {
+      "name": "TOKYO SKYTREE",
+      "canonical": "tokyo skytree",
+      "aliases": ["Tokyo Skytree", "Skytree"],
+      "notes": "Check the official site for current opening hours and tickets.",
+      "source_url": "https://en.tokyo-skytree.jp/"
+    },
+    {
+      "name": "teamLab Planets TOKYO",
+      "canonical": "teamlab planets tokyo",
+      "aliases": ["teamLab Planets"],
+      "notes": "Check the official site for current opening hours and tickets.",
+      "source_url": "https://www.teamlab.art/e/planets/"
+    },
+    {
+      "name": "Ueno Park",
+      "canonical": "ueno park",
+      "aliases": ["Ueno Koen"],
+      "notes": "Check the official site for current visitor information.",
+      "source_url": "https://www.gotokyo.org/en/destinations/northern-tokyo/ueno/index.html"
+    },
+    {
+      "name": "Shibuya Scramble Crossing",
+      "canonical": "shibuya scramble crossing",
+      "aliases": ["Shibuya Crossing"],
+      "notes": "Public area; check the official tourism site for current area information.",
+      "source_url": "https://www.gotokyo.org/en/destinations/western-tokyo/shibuya/index.html"
+    },
+    {
+      "name": "Ameyoko Shopping Street",
+      "canonical": "ameyoko shopping street",
+      "aliases": ["Ameya-Yokocho", "Ameyoko"],
+      "notes": "Check the official tourism site for current area information.",
+      "source_url": "https://www.gotokyo.org/en/destinations/northern-tokyo/ueno/index.html"
+    }
   ]
 }

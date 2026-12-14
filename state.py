@@ -6,6 +6,11 @@ class TravelState(MessagesState):
     user_id: str
     user_query: str
     start_date_override: str | None
+    accommodation_booking_status: str
+    accommodation_price_status: str
+    accommodation_price_inr: float | None
+    accommodation_price_text: str | None
+    unsupported_budget_currency: str | None
 
     supervisor_decision: dict[str, Any] | None
 
@@ -25,6 +30,7 @@ class TravelState(MessagesState):
 
     budget: dict = {}
     budget_results: str = ""
+    budget_mode: str = "legacy"
 
     itinerary_days: list[dict] = []
     entry_fees: list[dict] = []

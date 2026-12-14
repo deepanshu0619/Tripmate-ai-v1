@@ -13,10 +13,36 @@ The repository contains the agent pipeline (`graph.py`, `agents.py`), a React la
 - **Deterministic safeguards**: budget arithmetic, source checks, duplicate-place removal, critic checks, and a number validator that rejects unsourced numbers in free text.
 - **Honest partial plans**: missing prices appear as `unavailable`, are listed under **Still missing**, and prevent a false affordability claim.
 - **Two-step human confirmation** with LangGraph `interrupt`: confirm extracted trip details before research, then approve or revise the completed draft.
+- **Booked accommodation handling**: an explicit full-trip booking skips hotel research; partial or conflicting booking statements ask for clarification. Missing costs remain unknown, and user-reported prices are labeled unverified.
 - **PDF export** of the current plan with sources and missing-data notes.
 - **Responsive itinerary map** with numbered pins for geocoded places to visit.
 - **Persistent threads** through PostgreSQL when `DATABASE_URL` is set.
 - **React planner UI** with chat history, approval flow, and PDF download.
+
+## Newly Implemented Features
+
+- **Foreign-currency budget and hotel-price conversion:** TripMate converts
+  supported foreign-currency budgets and clearly labeled hotel quotes to INR
+  using dated Frankfurter/ECB reference rates. The original amount, converted
+  value, and rate date are shown. If a budget currency or rate is unavailable,
+  the planner asks for an INR budget instead of guessing.
+- **Accommodation-aware planning:** The planner distinguishes between a
+  full-trip booking, accommodation that is not needed, and unclear or
+  partial-stay information. It skips hotel research when appropriate and asks
+  for clarification when the booking details conflict or cover only part of
+  the trip. User-reported prices are labeled unverified; unknown lodging costs
+  are excluded from the subtotal and keep the budget marked incomplete.
+- **Enhanced budget option:** Users can choose the existing calculation or an
+  enhanced calculation that adds a 10% contingency to the known base cost and
+  presents researched lower-cost transport or hotel alternatives. Suggestions
+  do not silently change the traveler's selected options.
+- **Clearer planner status and API compatibility:** The planner displays
+  accommodation and incomplete-budget notices, and the authenticated
+  `/api/travel` endpoint provides legacy response field names for existing
+  clients alongside the current planner API.
+- **Safer concurrent conversation handling:** Operations on the same planner
+  conversation are serialized within a backend process to avoid overlapping
+  updates to its workflow state.
 
 ## Architecture
 
@@ -152,6 +178,39 @@ and persists its approval state in the configured checkpointer.
 3. **Use the planner** — sign in or create an account, then use the landing-page
    prompt or **My trips** to open the planner.
 
+The authenticated `POST /api/planner/plan` endpoint is used by the React planner.
+For clients expecting the legacy response field names, authenticated
+`POST /api/travel` accepts the same `{ "query": "...", "budget_mode": "legacy" }`
+payload and adds `thread_id`, `answer`, `flight_results`, `hotel_results`,
+`itinerary`, and `llm_calls` to the planner response. `thread_id` is the same
+conversation identifier returned as `conversationId`.
+
+When a user explicitly reports accommodation booked for the full trip, TripMate
+skips the hotel research node and says the booking was not independently
+verified. When the user explicitly says accommodation is not needed, TripMate
+also skips hotel research, marks it as not needed (not booked), and excludes
+lodging from the budget. A missing price for reported booked accommodation is
+`null`, excluded from the subtotal, and makes the budget incomplete. An
+explicitly supplied INR amount can appear in the partial total but remains
+user-reported and unverified. Foreign budgets
+identified by ISO currency codes, common currency names, or supported symbols
+are converted to INR using the latest available Frankfurter/ECB reference rate.
+The original amount, rate, and rate date are shown; this is indicative and does
+not include bank/card fees. If the currency or rate is unavailable, the user is
+asked to provide an INR budget instead. Partial-stay or
+contradictory booking statements request clarification before research. The
+current API serializes operations per conversation within one process;
+deployments with multiple workers need cross-process coordination to provide
+the same guarantee across workers.
+
+Hotel searches request local-currency or INR rates. Explicitly labeled foreign
+rates are converted to INR with the same dated reference-rate service, and the
+original quote and conversion are shown; rates without a usable conversion are
+not included. Tokyo itineraries include a small set of official-source-linked
+places as a fallback when attraction search is unavailable. Current hours,
+venue-specific admission prices, and availability are not inferred from that
+list; generic entry-fee placeholders are labeled as estimates.
+
 ## Deploy to Render
 
 The root `render.yaml` defines the FastAPI API and React static site. It expects
@@ -206,7 +265,7 @@ signed-in user. The React app sends the token in the `Authorization` header.
 ## Usage
 
 1. Sign in through the web UI. TripMate uses your account to save conversations.
-2. Describe your trip, including origin, destination, start date and trip length (or end date), traveller count, budget and currency, and preferences. For example: _"5-day trip from Delhi to Jaipur, 2 people, budget 15000 INR, starting 2026-12-12"_. A bare budget amount such as `15000` is treated as INR. If the date or duration is missing, TripMate asks rather than assuming.
+2. Describe your trip, including origin, destination, start date and trip length (or end date), traveller count, budget and currency, and preferences. For example: _"5-day trip from Delhi to Jaipur, 2 people, budget 15000 INR, starting 2026-12-12"_. A bare budget amount such as `15000` is treated as INR. Explicit foreign-currency budgets are converted using the latest available Frankfurter/ECB reference rate and displayed with the original amount, rate date, and an indicative-rate disclaimer. If the currency or rate is unavailable, TripMate asks for an INR budget. If the date or duration is missing, TripMate asks rather than assuming.
 3. Click **Create Plan**. The planner runs transport, hotel, entry-fee, daily-cost, weather, itinerary, budget and critic steps.
 4. Review the extracted trip details and confirm them to start research. If they are wrong, update the request and submit it again.
 5. Review the **Draft plan for approval**. Every priced item links to its source; missing items are listed explicitly.

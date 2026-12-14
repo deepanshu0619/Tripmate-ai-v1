@@ -227,6 +227,54 @@
   color: #a8a29e;
 }
 
+.planner-budget-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.planner-budget-mode legend {
+  margin-bottom: 8px;
+  color: #292524;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.planner-budget-mode label {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: start;
+  gap: 4px 8px;
+  padding: 12px;
+  border: 1px solid #e7e5e4;
+  border-radius: 9px;
+  color: #44403c;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.planner-budget-mode input {
+  grid-row: span 2;
+  margin: 2px 0 0;
+  accent-color: #ea580c;
+}
+
+.planner-budget-mode label span {
+  color: #78716c;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.planner-budget-mode label:has(input:checked) {
+  border-color: #fb923c;
+  background: #fff7ed;
+}
+
 .planner-guidance {
   margin-top: 14px;
   padding: 13px 15px;
@@ -340,6 +388,33 @@
 }
 
 .planner-map-error {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.planner-accommodation-status,
+.planner-budget-incomplete {
+  margin: 12px 0;
+  padding: 11px 13px;
+  border: 1px solid #f1d8ca;
+  border-radius: 8px;
+  background: #fffaf6;
+  color: #68412e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.planner-accommodation-status strong {
+  display: block;
+  margin-bottom: 3px;
+}
+
+.planner-accommodation-status p {
+  margin: 4px 0 0;
+}
+
+.planner-budget-incomplete {
   border-color: #fed7aa;
   background: #fff7ed;
   color: #9a3412;
@@ -633,6 +708,10 @@
     flex-direction: column;
   }
 
+  .planner-budget-mode {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .planner-result-heading {
     align-items: flex-start;
     flex-direction: column;
@@ -671,6 +750,8 @@ html[data-theme="dark"] .planner-request-actions > span,
 html[data-theme="dark"] .planner-recent-trips,
 html[data-theme="dark"] .planner-map-loading,
 html[data-theme="dark"] .planner-map-error,
+html[data-theme="dark"] .planner-accommodation-status,
+html[data-theme="dark"] .planner-budget-incomplete,
 html[data-theme="dark"] .planner-history-message > strong {
   color: #a49e95;
 }
@@ -681,12 +762,26 @@ html[data-theme="dark"] .planner-delete-trip,
 html[data-theme="dark"] .planner-card,
 html[data-theme="dark"] .planner-request > textarea,
 html[data-theme="dark"] .planner-approval > textarea,
+html[data-theme="dark"] .planner-budget-mode label,
 html[data-theme="dark"] .planner-secondary-button,
 html[data-theme="dark"] .planner-table-wrap,
 html[data-theme="dark"] .planner-history {
   border-color: #30312f;
   background: #1b1c1c;
   color: #f0ede7;
+}
+
+html[data-theme="dark"] .planner-budget-mode legend {
+  color: #f0ede7;
+}
+
+html[data-theme="dark"] .planner-budget-mode label:has(input:checked) {
+  border-color: #a45326;
+  background: #30241d;
+}
+
+html[data-theme="dark"] .planner-budget-mode label span {
+  color: #a49e95;
 }
 
 html[data-theme="dark"] .planner-request > textarea::placeholder,
@@ -718,10 +813,17 @@ html[data-theme="dark"] .planner-progress-spinner {
 }
 
 html[data-theme="dark"] .planner-error,
-html[data-theme="dark"] .planner-map-error {
+html[data-theme="dark"] .planner-map-error,
+html[data-theme="dark"] .planner-budget-incomplete {
   border-color: #74412e;
   background: #3b2525;
   color: #fecaca;
+}
+
+html[data-theme="dark"] .planner-accommodation-status {
+  border-color: #61432f;
+  background: #2b241f;
+  color: #f0ede7;
 }
 
 html[data-theme="dark"] .planner-markdown {

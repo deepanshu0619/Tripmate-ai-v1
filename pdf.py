@@ -193,6 +193,20 @@ def build_pdf(plan: Plan) -> bytes:
         story.append(Spacer(1, 2))
 
     story.append(_para("Budget", heading))
+    budget_status = plan.budget.budget_status
+    budget_difference = plan.budget.budget_difference_inr
+    minimum_over_budget = plan.budget.minimum_over_budget_inr
+    if budget_status == "no_budget" and spec.budget_inr is not None:
+        budget_difference = round(
+            spec.budget_inr - plan.budget.estimated_total_inr, 2
+        )
+        if budget_difference < 0:
+            budget_status = "over_budget"
+            minimum_over_budget = abs(budget_difference)
+        elif plan.budget.missing:
+            budget_status = "incomplete"
+        else:
+            budget_status = "within_budget"
     rows = [["Item", "Amount", "Basis"]]
     for label, amount, basis in (
         ("Transport", plan.budget.transport_inr, "source-found fare; may change"),
@@ -203,6 +217,15 @@ def build_pdf(plan: Plan) -> bytes:
     ):
         if amount is not None:
             rows.append([label, _money(amount), basis])
+    if plan.budget.mode == "modular":
+        rows.append(["Base cost", _money(plan.budget.base_total_inr), ""])
+        rows.append(
+            [
+                f"Contingency ({plan.budget.contingency_rate:.0%})",
+                _money(plan.budget.contingency_inr),
+                "estimate",
+            ]
+        )
     total_label = (
         "Estimated subtotal (incomplete)"
         if plan.budget.missing
@@ -210,8 +233,64 @@ def build_pdf(plan: Plan) -> bytes:
     )
     rows.append([total_label, _money(plan.budget.estimated_total_inr), ""])
     story.append(_table(rows, [140, 70, 240]))
+    if budget_status == "over_budget":
+        story.append(_para("Budget status: OVER BUDGET", body))
+        if budget_difference is not None:
+            story.append(
+                _para(
+                    "Budget difference (user budget - estimated total): "
+                    f"{_money(budget_difference)}",
+                    small,
+                )
+            )
+        if minimum_over_budget is not None:
+            overrun_label = (
+                "Minimum known amount over budget"
+                if plan.budget.missing
+                else "Amount over budget"
+            )
+            story.append(
+                _para(
+                    f"{overrun_label}: {_money(minimum_over_budget)}",
+                    small,
+                )
+            )
+        if plan.budget.missing:
+            story.append(
+                _para(
+                    "Known costs already exceed the budget; missing prices can increase the overrun.",
+                    small,
+                )
+            )
+        for driver in plan.budget.cost_drivers:
+            story.append(_para(f"- Largest cost contributor: {driver}", small))
+    elif budget_status == "within_budget":
+        story.append(_para("Budget status: Within Budget", body))
+        if budget_difference is not None:
+            story.append(
+                _para(
+                    "Budget difference (remaining): "
+                    f"{_money(budget_difference)}",
+                    small,
+                )
+            )
+    elif budget_status == "incomplete":
+        story.append(_para("Budget status: Incomplete estimate", body))
+        if budget_difference is not None:
+            story.append(
+                _para(
+                    "Difference on known subtotal: "
+                    f"{_money(budget_difference)} remaining; "
+                    "unknown prices could change this result.",
+                    small,
+                )
+            )
+    else:
+        story.append(_para("Budget status: No budget provided", body))
     for estimate in plan.budget.estimates:
         story.append(_para(f"- {estimate}", small))
+    for note in plan.budget.pricing_notes:
+        story.append(_para(f"- Price status: {note}", small))
     story.append(
         _para(
             "Planning estimate only; actual prices, hours, and travel conditions can vary.",
@@ -220,6 +299,12 @@ def build_pdf(plan: Plan) -> bytes:
     )
     for gap in plan.budget.missing:
         story.append(_para(f"- Missing: {gap}", small))
+    for alternative in plan.budget.alternatives:
+        story.append(_para(f"- Cheaper researched alternative: {alternative}", small))
+    for recommendation in plan.budget.recommendations:
+        story.append(_para(f"- Recommendation: {recommendation}", small))
+    if plan.budget.recommendation_explanation:
+        story.append(_para(plan.budget.recommendation_explanation, small))
 
     story.append(_para("Weather", heading))
     if plan.weather.available:

@@ -3,10 +3,14 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import json
+import math
 import re
 import sys
+import threading
+import time
 from datetime import date, datetime, timedelta
 
+import httpx
 from dateutil import parser as date_parser
 
 import config
@@ -47,6 +51,145 @@ DAILY_COST_ESTIMATES_INR = {
     HotelTier.MID: {"food": 1500, "local_transport": 800},
     HotelTier.LUXURY: {"food": 3000, "local_transport": 1500},
 }
+ISO_CURRENCY_CODES = frozenset(
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND "
+    "BOB BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK "
+    "DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ "
+    "GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR "
+    "KMF KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT "
+    "MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN "
+    "PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP "
+    "SLE SLL SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD "
+    "TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW "
+    "ZWL"
+    .split()
+)
+CURRENCY_ALIASES = {
+    "inr": "INR",
+    "rs": "INR",
+    "rupee": "INR",
+    "rupees": "INR",
+    "indian rupee": "INR",
+    "indian rupees": "INR",
+    "nepalese rupee": "NPR",
+    "nepalese rupees": "NPR",
+    "pakistani rupee": "PKR",
+    "pakistani rupees": "PKR",
+    "sri lankan rupee": "LKR",
+    "sri lankan rupees": "LKR",
+    "usd": "USD",
+    "us dollar": "USD",
+    "us dollars": "USD",
+    "dollar": "USD",
+    "dollars": "USD",
+    "eur": "EUR",
+    "euro": "EUR",
+    "euros": "EUR",
+    "gbp": "GBP",
+    "pound": "GBP",
+    "pounds": "GBP",
+    "british pound": "GBP",
+    "british pounds": "GBP",
+    "jpy": "JPY",
+    "yen": "JPY",
+    "cad": "CAD",
+    "canadian dollar": "CAD",
+    "canadian dollars": "CAD",
+    "aud": "AUD",
+    "australian dollar": "AUD",
+    "australian dollars": "AUD",
+    "cny": "CNY",
+    "yuan": "CNY",
+    "renminbi": "CNY",
+    "chf": "CHF",
+    "swiss franc": "CHF",
+    "swiss francs": "CHF",
+    "sgd": "SGD",
+    "hkd": "HKD",
+    "nzd": "NZD",
+    "krw": "KRW",
+    "won": "KRW",
+    "rub": "RUB",
+    "ruble": "RUB",
+    "rubles": "RUB",
+    "try": "TRY",
+    "lira": "TRY",
+    "liras": "TRY",
+    "aed": "AED",
+    "dirham": "AED",
+    "dirhams": "AED",
+    "sar": "SAR",
+    "riyal": "SAR",
+    "riyals": "SAR",
+    "thb": "THB",
+    "baht": "THB",
+    "idr": "IDR",
+    "rupiah": "IDR",
+    "myr": "MYR",
+    "ringgit": "MYR",
+    "php": "PHP",
+    "peso": "PHP",
+    "pesos": "PHP",
+    "vnd": "VND",
+    "dong": "VND",
+    "mxn": "MXN",
+    "brl": "BRL",
+    "real": "BRL",
+    "reais": "BRL",
+    "zar": "ZAR",
+    "rand": "ZAR",
+    "krona": "SEK",
+    "kronor": "SEK",
+    "swedish kronor": "SEK",
+    "norwegian kroner": "NOK",
+    "danish kroner": "DKK",
+    "polish zloty": "PLN",
+    "zloty": "PLN",
+    "zlotys": "PLN",
+    "turkish lira": "TRY",
+    "thai baht": "THB",
+    "south korean won": "KRW",
+    "chinese yuan": "CNY",
+    "japanese yen": "JPY",
+    "mexican peso": "MXN",
+    "mexican pesos": "MXN",
+    "brazilian real": "BRL",
+    "brazilian reais": "BRL",
+    "russian ruble": "RUB",
+    "russian rubles": "RUB",
+}
+CURRENCY_SYMBOL_CODES = {
+    "$": "USD",
+    "€": "EUR",
+    "£": "GBP",
+    "¥": "JPY",
+    "₹": "INR",
+    "₩": "KRW",
+    "₽": "RUB",
+    "₺": "TRY",
+    "₫": "VND",
+    "₱": "PHP",
+    "฿": "THB",
+    "₪": "ILS",
+    "₦": "NGN",
+    "₴": "UAH",
+    "₡": "CRC",
+    "₲": "PYG",
+    "₵": "GHS",
+    "₭": "LAK",
+    "₮": "MNT",
+    "₸": "KZT",
+    "₼": "AZN",
+    "₾": "GEL",
+}
+FX_API_BASE_URL = "https://api.frankfurter.dev/v1/latest"
+FX_CACHE_TTL_SECONDS = 900
+_FX_RATE_CACHE: dict[str, tuple[float, float, date]] = {}
+_FX_RATE_CACHE_LOCK = threading.Lock()
+
+
+class ExchangeRateUnavailable(RuntimeError):
+    pass
 
 
 def _parse_mcp_result(result):
@@ -257,10 +400,350 @@ def _trip_confirmation_text(spec: TripSpec) -> str:
         f"- **Total budget:** {_money(spec.budget_inr) if spec.budget_inr is not None else 'Not specified'}",
         f"- **Travel style:** {spec.preference.value.title()}",
     ]
+    if spec.budget_conversion_status == "converted":
+        lines.append(
+            f"- **Currency conversion:** {spec.budget_original_amount:,.2f} "
+            f"{spec.budget_original_currency} = {_money(spec.budget_inr)} using "
+            f"1 {spec.budget_original_currency} = "
+            f"{spec.budget_exchange_rate:,.4f} INR, dated "
+            f"{spec.budget_exchange_rate_date} ({spec.budget_exchange_source}). "
+            "This is a reference rate; your bank or card may use a different rate "
+            "or charge fees."
+        )
     if spec.special_preferences:
         lines.append(f"- **Preferences:** {', '.join(spec.special_preferences)}")
-    lines.extend(["", "Confirm to start researching flights, stays, weather, and activities."])
+    if spec.accommodation_booking_status == "booked":
+        lines.append(
+            "- **Accommodation:** Reported as already booked; the booking itself "
+            "has not been independently verified."
+        )
+        if spec.accommodation_price_text:
+            lines.append(
+                f"- **Accommodation price:** User-reported "
+                f"{spec.accommodation_price_text}; not independently verified."
+            )
+        else:
+            lines.append("- **Accommodation price:** Not provided.")
+    elif spec.accommodation_booking_status == "not_booked":
+        lines.append("- **Accommodation:** Not reported as booked; hotel research will run.")
+    elif spec.accommodation_booking_status == "not_needed":
+        lines.append(
+            "- **Accommodation:** Not needed; hotel research will be skipped."
+        )
+    else:
+        lines.append("- **Accommodation:** Not stated; hotel research will run.")
+    if spec.budget_conversion_status == "unavailable":
+        lines.append(
+            f"- **Budget:** A reliable INR reference rate for "
+            f"{spec.budget_original_currency or spec.unsupported_budget_currency} "
+            "was unavailable; no conversion was applied. Provide an INR budget "
+            "or try again later."
+        )
+    research = (
+        "flights, weather, and activities"
+        if spec.accommodation_booking_status in {"booked", "not_needed"}
+        else "flights, stays, weather, and activities"
+    )
+    lines.extend(["", f"Confirm to start researching {research}."])
     return "\n".join(lines)
+
+
+def _parse_accommodation_booking_status(query: str) -> str:
+    lowered = query.casefold()
+    lodging = (
+        r"(?:hotel|accom{1,2}odation|lodging|place to stay|stay|room|hostel|"
+        r"airbnb|guesthouse|resort|inn|rental|apartment)"
+    )
+    partial_patterns = (
+        rf"\b(?:partially|partly|some)\b.{{0,45}}"
+        rf"\b(?:nights?|days?|of\s+the\s+stay)\b.{{0,40}}"
+        rf"\b(?:booked|reserved)\b",
+        r"\b(?:booked|reserved)\b.{0,40}\b(?:only\s+(?:for\s+)?"
+        r"(?:the\s+)?(?:(?:first|last)(?:\s+\d+)?|\d+|one|two|three|some)|"
+        r"for\s+(?:the\s+)?(?:(?:first|last)(?:\s+\d+)?|\d+|one|two|three|some))"
+        r"\s+nights?\b",
+        r"\b(?:only\s+)?(?:the\s+)?(?:first|last)\s+"
+        r"(?:\d+|one|two|three)\s+nights?\b.{0,25}\b(?:booked|reserved)\b",
+        rf"\b{lodging}\b.{{0,25}}\b(?:partially|partly)\s+"
+        rf"(?:booked|reserved)\b|\b(?:partially|partly)\s+"
+        rf"(?:booked|reserved)\b.{{0,25}}\b{lodging}\b",
+    )
+    partial = bool(re.search(lodging, lowered)) and any(
+        re.search(pattern, lowered) for pattern in partial_patterns
+    )
+    if partial:
+        return "partial"
+
+    not_needed_pattern = (
+        rf"\b(?:no|without)\s+(?:{lodging}\s+)*{lodging}\b"
+        rf".{{0,30}}\b(?:needed|required|necessary)\b|"
+        rf"\b(?:do\s+not|don't|does\s+not|doesn't|did\s+not|didn't)\s+need\s+"
+        rf"(?:any\s+)?{lodging}\b|"
+        rf"\bno\s+need\s+for\s+(?:any\s+)?{lodging}\b|"
+        rf"\b{lodging}\b.{{0,20}}\b(?:is\s+)?"
+        rf"(?:not\s+needed|not\s+required|unnecessary)\b"
+    )
+    not_needed = re.search(not_needed_pattern, lowered)
+
+    positive_pattern = (
+        rf"\b{lodging}\b.{{0,45}}\b(?:is\s+|has\s+been\s+|was\s+)?"
+        rf"(?:already\s+)?(?:booked|reserved|confirmed)\b|"
+        rf"\b(?:already\s+booked|booked|reserved|reservation\s+confirmed)\b"
+        rf".{{0,45}}\b{lodging}\b"
+    )
+    negative_pattern = (
+        rf"\b(?:not|never|haven't|hasn't|have\s+not|has\s+not|isn't|is\s+not)\b"
+        rf".{{0,25}}\b(?:booked|reserved)\b|"
+        rf"\b(?:need|want|looking)\s+to\s+book\b|"
+        rf"\b(?:no|without)\s+{lodging}\b"
+    )
+    negative = re.search(negative_pattern, lowered)
+    positive = re.search(
+        positive_pattern,
+        re.sub(negative_pattern, " ", lowered),
+    )
+    uncertain = re.search(
+        rf"\b{lodging}\b.{{0,35}}\b(?:maybe|might|possibly|may|not\s+sure|"
+        rf"unsure)\b.{{0,30}}\b(?:booked|reserved)\b|"
+        rf"\b(?:maybe|might|possibly|may|not\s+sure|unsure)\b.{{0,35}}"
+        rf"\b{lodging}\b.{{0,25}}\b(?:booked|reserved)\b|"
+        rf"\b(?:maybe|might|possibly|may|not\s+sure|unsure)\b.{{0,30}}"
+        rf"\b(?:not|never)\b.{{0,25}}\b(?:booked|reserved)\b",
+        lowered,
+    )
+    if uncertain or (positive and negative) or (positive and not_needed):
+        return "ambiguous"
+    if not_needed:
+        return "not_needed"
+    if positive:
+        return "booked"
+    if negative:
+        return "not_booked"
+    return "unspecified"
+
+
+def _parse_accommodation_price(query: str) -> tuple[float | None, str | None, str]:
+    currency = r"(?:INR|Rs\.?|₹|USD|US\s+dollars?|\$|EUR|€|GBP|£|JPY|¥|CAD|AUD)"
+    amount = (
+        r"(?P<amount>[\d,]+(?:\.\d+)?)"
+        r"(?:\s*(?P<unit>k|thousand|lakh|lacs?|crore))?"
+    )
+    patterns = (
+        rf"\b(?:hotel|accommodation|lodging|stay|room|hostel|airbnb|guesthouse|"
+        rf"resort|inn|rental|apartment)\b.{{0,50}}?"
+        rf"\b(?:cost|price|rate|paid|booked\s+(?:for|at)|costs?)\b"
+        rf"\s*(?:(?:is|was|of|at|around)\s+)?[:=]?\s*"
+        rf"(?P<currency>{currency})?\s*{amount}\b",
+        rf"\b(?:hotel|accommodation|lodging|stay|room|hostel|airbnb|guesthouse|"
+        rf"resort|inn|rental|apartment)\b.{{0,10}}?"
+        rf"\b(?:is|was)\s+(?P<currency>{currency})\s*{amount}\b",
+        rf"(?P<currency>{currency})\s*{amount}\b.{{0,35}}"
+        rf"\b(?:for|hotel|accommodation|lodging|stay|room|hostel|airbnb|"
+        rf"guesthouse|resort|inn|rental|apartment)\b",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, query, re.IGNORECASE)
+        if not match:
+            continue
+        currency_text = (match.group("currency") or "").strip()
+        amount_text = match.group("amount")
+        unit = match.group("unit")
+        rendered_amount = f"{amount_text}{unit or ''}"
+        separator = "" if currency_text in {"$", "₹", "€", "£", "¥"} else " "
+        price_text = f"{currency_text}{separator}{rendered_amount}".strip()
+        if not currency_text:
+            price_text += " (currency not specified)"
+            return None, price_text, "user_reported_unverified"
+        if currency_text.casefold() in {"inr", "rs", "rs.", "₹"}:
+            value = float(amount_text.replace(",", ""))
+            value *= {
+                "k": 1_000,
+                "thousand": 1_000,
+                "lakh": 100_000,
+                "lac": 100_000,
+                "lacs": 100_000,
+                "crore": 10_000_000,
+            }.get((unit or "").casefold(), 1)
+            return value, price_text, "user_reported_unverified"
+        return None, price_text, "user_reported_unverified"
+    return None, None, "unknown"
+
+
+def _currency_token_pattern() -> str:
+    aliases = dict(CURRENCY_ALIASES)
+    aliases.update({code: code for code in ISO_CURRENCY_CODES})
+    aliases.update(CURRENCY_SYMBOL_CODES)
+    currency_tokens = sorted(aliases, key=len, reverse=True)
+    return "|".join(
+        re.escape(token).replace(r"\ ", r"\s+")
+        for token in currency_tokens
+    )
+
+
+def _currency_code(token: str) -> str:
+    normalized = token.casefold()
+    if normalized in CURRENCY_SYMBOL_CODES:
+        return CURRENCY_SYMBOL_CODES[normalized]
+    return CURRENCY_ALIASES.get(
+        normalized,
+        normalized.upper().replace(" ", ""),
+    )
+
+
+def _budget_currency_amount(query: str) -> tuple[float, str] | None:
+    token_pattern = _currency_token_pattern()
+    currency_before = rf"(?P<currency>{token_pattern})"
+    currency_after = rf"(?P<currency_after>{token_pattern})"
+    amount = (
+        r"(?P<amount>[\d,]+(?:\.\d+)?)"
+        r"(?:\s*(?P<unit>k|thousand|million|billion))?"
+    )
+    patterns = (
+        rf"\b(?:budget|spending\s+limit|spend)\b.{{0,45}}?"
+        rf"{currency_before}\s*{amount}",
+        rf"\b(?:budget|spending\s+limit|spend)\b.{{0,45}}?"
+        rf"{amount}\s*{currency_after}(?![A-Za-z])",
+        rf"{currency_before}\s*{amount}.{{0,18}}"
+        r"\b(?:trip\s+)?budget\b",
+    )
+    unknown_code_patterns = (
+        rf"(?i:\b(?:budget|spending\s+limit|spend)\b).{{0,45}}?"
+        rf"(?P<currency>[A-Z]{{3}})\s*{amount}",
+        rf"(?i:\b(?:budget|spending\s+limit|spend)\b).{{0,45}}?"
+        rf"{amount}\s*(?P<currency_after>[A-Z]{{3}})(?![A-Za-z])",
+        rf"(?P<currency>[A-Z]{{3}})\s*{amount}.{{0,35}}"
+        r"(?i:\b(?:trip\s+)?budget\b)",
+    )
+    for pattern_index, pattern in enumerate(patterns):
+        for match in re.finditer(pattern, query, re.IGNORECASE):
+            if pattern_index == 2:
+                context_start = max(0, match.start() - 70)
+                preceding_text = query[context_start : match.start()].casefold()
+                lodging_price = re.search(
+                    r"\b(?:hotel|accommodation|lodging|stay|room|hostel|airbnb|"
+                    r"guesthouse|resort|inn|rental|apartment)\b.{0,45}"
+                    r"\b(?:cost|price|rate|paid)\b",
+                    preceding_text,
+                )
+                if lodging_price:
+                    continue
+            currency = (
+                match.groupdict().get("currency")
+                or match.groupdict().get("currency_after")
+            )
+            if currency is None:
+                continue
+            value = float(match.group("amount").replace(",", ""))
+            unit = (match.groupdict().get("unit") or "").casefold()
+            value *= {
+                "k": 1_000,
+                "thousand": 1_000,
+                "million": 1_000_000,
+                "billion": 1_000_000_000,
+            }.get(unit, 1)
+            return value, _currency_code(currency)
+    for pattern in unknown_code_patterns:
+        for match in re.finditer(pattern, query):
+            currency = (
+                match.groupdict().get("currency")
+                or match.groupdict().get("currency_after")
+            )
+            if currency and currency != "INR":
+                value = float(match.group("amount").replace(",", ""))
+                unit = (match.groupdict().get("unit") or "").casefold()
+                value *= {
+                    "k": 1_000,
+                    "thousand": 1_000,
+                    "million": 1_000_000,
+                    "billion": 1_000_000_000,
+                }.get(unit, 1)
+                return value, currency
+    return None
+
+
+def _unsupported_budget_currency(query: str) -> str | None:
+    parsed = _budget_currency_amount(query)
+    if parsed and parsed[1] != "INR":
+        return parsed[1]
+    return None
+
+
+def _exchange_rate_to_inr(currency: str) -> tuple[float, date]:
+    if currency not in ISO_CURRENCY_CODES:
+        raise ExchangeRateUnavailable(
+            f"{currency} is not a recognized ISO currency code."
+        )
+    now = time.monotonic()
+    with _FX_RATE_CACHE_LOCK:
+        cached = _FX_RATE_CACHE.get(currency)
+        if cached and now - cached[0] < FX_CACHE_TTL_SECONDS:
+            return cached[1], cached[2]
+
+    try:
+        response = httpx.get(
+            FX_API_BASE_URL,
+            params={"base": currency, "symbols": "INR"},
+            timeout=5.0,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or payload.get("base") != currency:
+            raise ValueError("The exchange-rate response has an invalid base currency.")
+        rates = payload.get("rates")
+        if not isinstance(rates, dict):
+            raise ValueError("The exchange-rate response has no rates object.")
+        rate = rates.get("INR")
+        rate_date = date.fromisoformat(payload["date"])
+        if not isinstance(rate, (int, float)) or not math.isfinite(rate) or rate <= 0:
+            raise ValueError("The exchange-rate response has an invalid INR rate.")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise ExchangeRateUnavailable(
+            f"A reference rate from {currency} to INR is currently unavailable."
+        ) from exc
+
+    with _FX_RATE_CACHE_LOCK:
+        _FX_RATE_CACHE[currency] = (time.monotonic(), float(rate), rate_date)
+    return float(rate), rate_date
+
+
+def _convert_budget_to_inr(
+    amount: float, currency: str
+) -> tuple[float, float, date]:
+    rate, rate_date = _exchange_rate_to_inr(currency)
+    return round(amount * rate, 2), rate, rate_date
+
+
+def _booked_accommodation_markdown(spec: TripSpec) -> str:
+    lines = [
+        "Accommodation is reported by the traveler as already booked.",
+        "Hotel research was skipped; TripMate has not independently verified the booking.",
+    ]
+    if spec.accommodation_price_text:
+        lines.append(
+            f"User-reported accommodation price: {spec.accommodation_price_text} "
+            "(unverified)."
+        )
+        if spec.accommodation_price_inr is None:
+            lines.append(
+                "The reported amount was not converted or included in the INR budget."
+            )
+    else:
+        lines.append("No accommodation price was provided.")
+    return "\n".join(lines)
+
+
+def _accommodation_not_needed_markdown() -> str:
+    return "Accommodation is not needed; hotel research was skipped."
+
+
+def _accommodation_booking_status(state: TravelState) -> str:
+    status = state.get("accommodation_booking_status")
+    if status:
+        return status
+    trip_spec = state.get("trip_spec")
+    if isinstance(trip_spec, dict):
+        return trip_spec.get("accommodation_booking_status", "unspecified")
+    return "unspecified"
 
 
 def _extract_request_with_llm(query: str, today: date, llm_budget) -> tuple[ParsedRequest | None, str | None]:
@@ -278,10 +761,26 @@ def _extract_request_with_llm(query: str, today: date, llm_budget) -> tuple[Pars
                         "Extract travel details from the user's request. Do not invent "
                         "missing values. Return only a JSON object with these fields: "
                         "origin, destination, travellers, start_date, end_date, days, "
-                        "nights, budget_inr, preference, special_preferences. Use null "
+                        "nights, budget_inr, unsupported_budget_currency, "
+                        "budget_original_amount, budget_original_currency, "
+                        "budget_conversion_status, budget_exchange_rate, "
+                        "budget_exchange_rate_date, budget_exchange_source, "
+                        "accommodation_booking_status, accommodation_price_inr, "
+                        "accommodation_price_text, accommodation_price_status, "
+                        "preference, special_preferences. Use null "
                         "for unknown scalar values, [] for no preferences, ISO dates "
                         "(YYYY-MM-DD), and preference values cheapest, fastest, comfort, "
-                        "or balanced. Treat a date after 'starting from' as a trip date, "
+                        "or balanced. Do not invent currency conversions. Foreign "
+                        "currency budgets are converted by the deterministic reference-"
+                        "rate service; only use the supplied budget_inr value. Do not "
+                        "infer that accommodation is booked unless "
+                        "the user explicitly says it is already booked. Mark it "
+                        "not_needed only when the user explicitly says accommodation "
+                        "is not needed; do not confuse this with not being booked. "
+                        "Only extract a "
+                        "user-reported accommodation price when the user explicitly "
+                        "provides one; do not mark it as verified. Treat a date "
+                        "after 'starting from' as a trip date, "
                         "not as a departure city. If the origin is named after the "
                         "destination, still extract it correctly. Today's date is "
                         f"{today.isoformat()}.\n\nRequest: {query}"
@@ -306,13 +805,22 @@ def _extract_request_with_llm(query: str, today: date, llm_budget) -> tuple[Pars
 
 
 def _parse_budget_inr(query: str) -> float | None:
+    if _unsupported_budget_currency(query):
+        return None
     amount_pattern = r"([\d,]+(?:\.\d+)?)\s*(k|lakh|lac|crore)?"
-    marked_match = re.search(
-        rf"(?:\b(?:under|below|within|max|upto|up\s+to|around|about|budget(?:\s+of)?|rs\.?|inr|in)\b|₹)\s*{amount_pattern}(?!\s*(?:days?|nights?|hours?|people|travellers?|travelers?))",
+    marked_pattern = (
+        rf"(?:\b(?:under|below|within|max|upto|up\s+to|around|about|"
+        rf"budget(?:\s+of)?|rs\.?|inr|in)\b|₹)\s*{amount_pattern}"
+        rf"(?!\s*(?:days?|nights?|hours?|people|travellers?|travelers?))"
+    )
+    marked_matches = re.finditer(
+        marked_pattern,
         query,
         re.IGNORECASE,
     )
-    if marked_match:
+    for marked_match in marked_matches:
+        if _is_accommodation_price_context(query, *marked_match.span()):
+            continue
         amount_text, unit = marked_match.groups()
         try:
             value = float(amount_text.replace(",", ""))
@@ -344,6 +852,8 @@ def _parse_budget_inr(query: str) -> float | None:
             value = float(match.group(1).replace(",", ""))
         except ValueError:
             continue
+        if _is_accommodation_price_context(query, *match.span()):
+            continue
         unit = (match.group(2) or "").lower()
         amount = value * {
             "k": 1_000,
@@ -354,6 +864,23 @@ def _parse_budget_inr(query: str) -> float | None:
         if amount >= 1_000:
             candidates.append(amount)
     return max(candidates) if candidates else None
+
+
+def _is_accommodation_price_context(query: str, start: int, end: int) -> bool:
+    before = query[max(0, start - 65) : start].casefold()
+    around = query[max(0, start - 65) : end].casefold()
+    lodging = (
+        r"(?:hotel|accommodation|lodging|stay|room|hostel|airbnb|guesthouse|"
+        r"resort|inn|rental|apartment)"
+    )
+    price_relation = (
+        r"\b(?:cost|price|rate|paid|booked\s+(?:for|at)|"
+        r"(?:is|was|at))\b"
+    )
+    return bool(
+        re.search(lodging, before)
+        and re.search(rf"{lodging}.{{0,45}}{price_relation}.{{0,20}}$", around)
+    )
 
 
 def _transport_markdown(transports: list[TransportOption]) -> str:
@@ -419,12 +946,71 @@ def _hotel_markdown(hotels: list[HotelOption], selected: str | None) -> str:
     lines = ["| Option | Area | Tier | Nightly | Total | Source |", "| --- | --- | --- | ---: | ---: | --- |"]
     for hotel in hotels:
         mark = " (selected)" if hotel.name == selected else ""
+        nightly = _money(hotel.nightly_inr)
+        if (
+            hotel.original_currency
+            and hotel.original_currency != "INR"
+            and hotel.original_nightly_amount is not None
+            and hotel.exchange_rate_to_inr is not None
+            and hotel.exchange_rate_date is not None
+        ):
+            original_amount = (
+                f"{hotel.original_nightly_amount:,.0f}"
+                if hotel.original_nightly_amount.is_integer()
+                else f"{hotel.original_nightly_amount:,.2f}"
+            )
+            nightly += (
+                f" (from {hotel.original_currency} {original_amount}; "
+                f"1 {hotel.original_currency} = ₹{hotel.exchange_rate_to_inr:,.4f} "
+                f"on {hotel.exchange_rate_date.isoformat()}, "
+                f"{hotel.exchange_source or 'reference rate'})"
+            )
         lines.append(
             f"| {hotel.name}{mark} | {hotel.area} | {hotel.tier.value.title()} | "
-            f"{_money(hotel.nightly_inr)} | {_money(hotel.total_inr)} | "
+            f"{nightly} | {_money(hotel.total_inr)} | "
             f"{hotel.source_url or ''} |"
         )
     return "\n".join(lines)
+
+
+def _extract_hotel_price(
+    text: str, destination_key: str
+) -> tuple[float, str] | None:
+    tokens = dict(CURRENCY_ALIASES)
+    tokens.update({code: code for code in ISO_CURRENCY_CODES})
+    tokens.pop("dollar", None)
+    tokens.pop("dollars", None)
+    tokens.pop("pound", None)
+    tokens.pop("pounds", None)
+    tokens.update(
+        {
+            symbol: code
+            for symbol, code in CURRENCY_SYMBOL_CODES.items()
+            if symbol not in {"$", "¥"}
+        }
+    )
+    if destination_key.casefold() in {"tokyo", "japan"}:
+        tokens["¥"] = "JPY"
+
+    currency_pattern = "|".join(
+        re.escape(token).replace(r"\ ", r"\s+")
+        for token in sorted(tokens, key=len, reverse=True)
+    )
+    amount_pattern = r"(?P<amount>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+    patterns = (
+        rf"(?<![A-Za-z])(?P<currency>{currency_pattern})(?![A-Za-z])"
+        rf"\s*{amount_pattern}",
+        rf"{amount_pattern}\s*(?P<currency_after>{currency_pattern})"
+        rf"(?![A-Za-z])",
+    )
+    for pattern in patterns:
+        for match in re.finditer(pattern, text, re.IGNORECASE):
+            token = match.groupdict().get("currency") or match.group("currency_after")
+            currency = tokens.get(token, _currency_code(token))
+            amount = float(match.group("amount").replace(",", ""))
+            if amount > 0 and math.isfinite(amount):
+                return amount, currency
+    return None
 
 
 def _weather_markdown(weather: WeatherSummary) -> str:
@@ -471,7 +1057,15 @@ def _itinerary_markdown(itinerary: list[ItineraryDay]) -> str:
                 if stop.entry_fee_is_estimate:
                     fee += " (estimate)"
             schedule = f" ({'; '.join(details)})" if details else ""
-            lines.append(f"- **{stop.name}**{schedule}{fee}")
+            name = f"**{stop.name}**"
+            source_link = ""
+            source_url = stop.source_url or ""
+            if (
+                source_url.startswith("https://")
+                and not any(char in source_url for char in " ()<>\\\r\n")
+            ):
+                source_link = f" ([source]({source_url}))"
+            lines.append(f"- {name}{source_link}{schedule}{fee}")
         sections.append("\n\n".join([lines[0], "\n".join(lines[1:])]))
     return "\n\n".join(sections)
 
@@ -571,6 +1165,7 @@ def _local_attraction_stops(destination_key: str) -> list[ItineraryStop]:
             canonical=item["canonical"],
             type="attraction",
             notes=item.get("notes") or None,
+            source_url=item.get("source_url"),
             entry_fee_inr=0 if _is_explicitly_free(item.get("notes")) else None,
         )
         for item in attraction_data.get(key, [])
@@ -588,19 +1183,69 @@ def _budget_markdown(budget: BudgetBreakdown) -> str:
     lines.append(f"- Entry fees: {_money(budget.entry_fees_inr)}{entry_basis}")
     lines.append(f"- Food: {_money(budget.food_inr)} (estimate)")
     lines.append(f"- Local transport: {_money(budget.local_transport_inr)} (estimate)")
+    if budget.mode == "modular":
+        lines.append(f"- Base cost: {_money(budget.base_total_inr)}")
+        lines.append(
+            f"- Contingency ({budget.contingency_rate:.0%}): "
+            f"{_money(budget.contingency_inr)}"
+        )
     total_label = "Estimated subtotal (incomplete)" if budget.missing else "Estimated trip total"
     lines.append(f"**{total_label}: {_money(budget.estimated_total_inr)}**")
+    if budget.budget_status == "over_budget":
+        lines.append("**Budget status: Over Budget**")
+        if budget.budget_difference_inr is not None:
+            lines.append(
+                f"- Budget difference (user budget − estimated total): "
+                f"-{_money(abs(budget.budget_difference_inr))}"
+            )
+        if budget.minimum_over_budget_inr is not None:
+            minimum_label = (
+                "Minimum known amount over budget"
+                if budget.missing
+                else "Amount over budget"
+            )
+            lines.append(f"- {minimum_label}: {_money(budget.minimum_over_budget_inr)}")
+        if budget.missing:
+            lines.append(
+                "The known subtotal already exceeds the budget; missing prices can "
+                "increase the overrun."
+            )
+        if budget.cost_drivers:
+            lines.append("**Largest known cost contributors:**")
+            lines.extend(f"- {driver}" for driver in budget.cost_drivers)
+    elif budget.budget_status == "within_budget":
+        lines.append("**Budget status: Within Budget**")
+        if budget.budget_difference_inr is not None:
+            lines.append(
+                f"- Budget difference (remaining): "
+                f"{_money(budget.budget_difference_inr)}"
+            )
+    elif budget.budget_status == "incomplete":
+        lines.append("**Budget status: Incomplete estimate**")
+        if budget.budget_difference_inr is not None:
+            lines.append(
+                f"- Difference on known subtotal: "
+                f"{_money(budget.budget_difference_inr)} remaining; unknown prices "
+                "could change this result."
+            )
+    else:
+        lines.append("**Budget status: No budget provided**")
     if budget.estimates:
         lines.append("**Estimate basis:**")
         lines.extend(f"- {estimate}" for estimate in budget.estimates)
+    if budget.pricing_notes:
+        lines.append("**Price status:**")
+        lines.extend(f"- {note}" for note in budget.pricing_notes)
     if budget.missing:
         lines.append(f"**Still missing:** {', '.join(budget.missing)}")
-    if budget.feasible is not None:
-        lines.append(
-            f"Within stated budget (estimate): {'Yes' if budget.feasible else 'No'}"
-        )
-    else:
-        lines.append("Within stated budget: Cannot determine (required prices missing)")
+    if budget.alternatives:
+        lines.append("**Cheaper researched alternatives:**")
+        lines.extend(f"- {alternative}" for alternative in budget.alternatives)
+    if budget.recommendations:
+        lines.append("**Savings recommendations:**")
+        lines.extend(f"- {recommendation}" for recommendation in budget.recommendations)
+    if budget.recommendation_explanation:
+        lines.append(budget.recommendation_explanation)
     return "\n".join(lines)
 
 
@@ -651,7 +1296,7 @@ def supervisor_agent(state: TravelState) -> dict:
     if not origin:
         origin_text = text.split("starting", 1)[0]
         origin_match = re.search(
-            r"\bfrom\s+([a-z][a-z\s]*?)(?=\s+(?:to|for|under|on|in|with|budget|days|nights)\b|[,.;]|$)",
+            r"\bfrom\s+([a-z][a-z\s]*?)(?=\s+(?:to|for|under|on|in|with|budget|days|nights|start)\b|[,.;]|$)",
             origin_text,
             re.IGNORECASE,
         )
@@ -702,8 +1347,42 @@ def supervisor_agent(state: TravelState) -> dict:
         if for_match:
             travellers = int(for_match.group(1))
 
-    # Extract budget
+    # Extract budget and accommodation facts from the original request.
+    budget_currency_amount = _budget_currency_amount(query)
     budget_inr = _parse_budget_inr(query)
+    unsupported_budget_currency = None
+    budget_original_amount = None
+    budget_original_currency = None
+    budget_conversion_status = "not_needed"
+    budget_exchange_rate = None
+    budget_exchange_rate_date = None
+    budget_exchange_source = None
+    if budget_currency_amount:
+        budget_original_amount, budget_original_currency = budget_currency_amount
+        if budget_original_currency == "INR":
+            budget_inr = budget_original_amount
+        else:
+            try:
+                (
+                    budget_inr,
+                    budget_exchange_rate,
+                    budget_exchange_rate_date,
+                ) = _convert_budget_to_inr(
+                    budget_original_amount,
+                    budget_original_currency,
+                )
+                budget_conversion_status = "converted"
+                budget_exchange_source = "Frankfurter (ECB reference rates)"
+            except ExchangeRateUnavailable:
+                unsupported_budget_currency = budget_original_currency
+                budget_inr = None
+                budget_conversion_status = "unavailable"
+    accommodation_booking_status = _parse_accommodation_booking_status(query)
+    accommodation_price_inr, accommodation_price_text, accommodation_price_status = (
+        _parse_accommodation_price(query)
+        if accommodation_booking_status == "booked"
+        else (None, None, "unknown")
+    )
     llm_budget = _llm_budget(state)
     extracted, extraction_warning = _extract_request_with_llm(query, today, llm_budget)
     if extracted:
@@ -719,8 +1398,14 @@ def supervisor_agent(state: TravelState) -> dict:
             days = extracted.days
         if extracted.nights and extracted.nights >= 0:
             nights = extracted.nights
-        if extracted.budget_inr is not None and extracted.budget_inr >= 0:
+        if (
+            budget_currency_amount is None
+            and extracted.budget_inr is not None
+            and extracted.budget_inr >= 0
+        ):
             budget_inr = extracted.budget_inr
+    if budget_conversion_status == "unavailable":
+        budget_inr = None
 
     # Explicit UI overrides take precedence over interpreted request text.
     if state.get("start_date_override"):
@@ -753,8 +1438,23 @@ def supervisor_agent(state: TravelState) -> dict:
         days=days,
         nights=nights,
         budget_inr=budget_inr,
+        unsupported_budget_currency=unsupported_budget_currency,
+        budget_original_amount=budget_original_amount,
+        budget_original_currency=budget_original_currency,
+        budget_conversion_status=budget_conversion_status,
+        budget_exchange_rate=budget_exchange_rate,
+        budget_exchange_rate_date=(
+            budget_exchange_rate_date.isoformat()
+            if budget_exchange_rate_date
+            else None
+        ),
+        budget_exchange_source=budget_exchange_source,
         preference=preference if extracted and extracted.preference else None,
         special_preferences=special_preferences,
+        accommodation_booking_status=accommodation_booking_status,
+        accommodation_price_inr=accommodation_price_inr,
+        accommodation_price_text=accommodation_price_text,
+        accommodation_price_status=accommodation_price_status,
     )
 
     # Determine origin/destination keys (simplified)
@@ -771,7 +1471,7 @@ def supervisor_agent(state: TravelState) -> dict:
         clarifying_questions.append("How many people are travelling?")
     
     if not start_date:
-        clarifying_questions.append("What date would you like to start the trip? (YYYY-MM-DD)")
+        clarifying_questions.append("What start date would you like? (YYYY-MM-DD)")
     elif not end_date and not ((days and days >= 1) or (nights and nights >= 1)):
         clarifying_questions.append(
             "How long is the trip? Provide the number of days or an end date."
@@ -779,8 +1479,33 @@ def supervisor_agent(state: TravelState) -> dict:
 
     if start_date and end_date and end_date < start_date:
         clarifying_questions.append("The trip end date must be on or after the start date.")
+    if budget_conversion_status == "unavailable":
+        clarifying_questions.append(
+            f"A reliable INR reference rate for "
+            f"{budget_original_currency or unsupported_budget_currency} is "
+            "unavailable. Provide an INR budget or try again later; no conversion "
+            "was applied."
+        )
+    if accommodation_booking_status == "partial":
+        clarifying_questions.append(
+            "Was accommodation booked for the entire trip or only part of it? "
+            "Please specify which nights are booked."
+        )
+    elif accommodation_booking_status == "ambiguous":
+        clarifying_questions.append(
+            "Your request gives conflicting accommodation booking details. "
+            "Please clarify whether accommodation is booked for the entire trip."
+        )
+    parsed_request.clarifying_questions = clarifying_questions
 
     if clarifying_questions:
+        clarification_warnings = [extraction_warning] if extraction_warning else []
+        if budget_conversion_status == "unavailable":
+            clarification_warnings.append(
+                f"The {budget_original_currency or unsupported_budget_currency} "
+                "budget was not converted to INR because a reference rate was "
+                "unavailable."
+            )
         return {
             "supervisor_decision": SupervisorDecision(
                 is_travel_request=True,
@@ -797,9 +1522,22 @@ def supervisor_agent(state: TravelState) -> dict:
             "final_response": "To plan your trip, I need a few more details:\n\n" + "\n".join(f"• {q}" for q in clarifying_questions),
             "parsed_request": _dump(parsed_request),
             "llm_calls": int(state.get("llm_calls", 0)) + llm_budget.used,
-            "warnings": (
-                [extraction_warning] if extraction_warning else []
+            "warnings": clarification_warnings,
+            "accommodation_booking_status": accommodation_booking_status,
+            "accommodation_price_status": accommodation_price_status,
+            "accommodation_price_inr": accommodation_price_inr,
+            "accommodation_price_text": accommodation_price_text,
+            "unsupported_budget_currency": unsupported_budget_currency,
+            "budget_original_amount": budget_original_amount,
+            "budget_original_currency": budget_original_currency,
+            "budget_conversion_status": budget_conversion_status,
+            "budget_exchange_rate": budget_exchange_rate,
+            "budget_exchange_rate_date": (
+                budget_exchange_rate_date.isoformat()
+                if budget_exchange_rate_date
+                else None
             ),
+            "budget_exchange_source": budget_exchange_source,
         }
 
     # Build TripSpec
@@ -815,8 +1553,19 @@ def supervisor_agent(state: TravelState) -> dict:
         nights=nights,
         travellers=travellers or 2,
         budget_inr=budget_inr,
+        unsupported_budget_currency=unsupported_budget_currency,
+        budget_original_amount=budget_original_amount,
+        budget_original_currency=budget_original_currency,
+        budget_conversion_status=budget_conversion_status,
+        budget_exchange_rate=budget_exchange_rate,
+        budget_exchange_rate_date=budget_exchange_rate_date,
+        budget_exchange_source=budget_exchange_source,
         preference=preference,
         special_preferences=special_preferences,
+        accommodation_booking_status=accommodation_booking_status,
+        accommodation_price_inr=accommodation_price_inr,
+        accommodation_price_text=accommodation_price_text,
+        accommodation_price_status=accommodation_price_status,
     )
 
     if llm_budget.can_call():
@@ -834,9 +1583,16 @@ def supervisor_agent(state: TravelState) -> dict:
                     "   - budget: cost breakdown\n"
                     "   - itinerary: daily activities\n"
                     "3. Provide brief reasoning.\n\n"
+                    "Set needs_hotel to false when the user explicitly reports that "
+                    "accommodation is already booked or explicitly says it is not "
+                    "needed. Do not infer either status from missing details. Do not "
+                    "claim to verify a booking or a user-provided accommodation "
+                    "price.\n\n"
                     f"Parsed trip details: origin={spec.origin}, destination={spec.destination}, "
                     f"dates={spec.start_date} to {spec.end_date}, travellers={spec.travellers}, "
                     f"budget_inr={spec.budget_inr if spec.budget_inr is not None else 'not specified'}.\n\n"
+                    f"Accommodation booking status: {spec.accommodation_booking_status}; "
+                    f"price status: {spec.accommodation_price_status}.\n\n"
                     f"Query: {query}\n\n"
                     "Respond as JSON with fields: is_travel_request, needs_flight, needs_hotel, "
                     "needs_weather, needs_budget, needs_itinerary, reasoning, rejection_reason"
@@ -866,6 +1622,11 @@ def supervisor_agent(state: TravelState) -> dict:
             reasoning="LLM budget exhausted, defaulting to all agents",
         )
 
+    decision.needs_hotel = accommodation_booking_status not in {
+        "booked",
+        "not_needed",
+    }
+
     if not decision.is_travel_request:
         return {
             "supervisor_decision": _dump(decision),
@@ -876,16 +1637,61 @@ def supervisor_agent(state: TravelState) -> dict:
             "final_response": decision.rejection_reason or "I can only help with travel planning requests.",
             "llm_calls": int(state.get("llm_calls", 0)) + llm_budget.used,
             "warnings": [extraction_warning] if extraction_warning else [],
+            "accommodation_booking_status": accommodation_booking_status,
+            "accommodation_price_status": accommodation_price_status,
+            "accommodation_price_inr": accommodation_price_inr,
+            "accommodation_price_text": accommodation_price_text,
+            "unsupported_budget_currency": unsupported_budget_currency,
         }
 
+    supervisor_warnings = [extraction_warning] if extraction_warning else []
+    if budget_conversion_status == "unavailable":
+        supervisor_warnings.append(
+            f"The {budget_original_currency or unsupported_budget_currency} "
+            "budget was not converted to INR because a reference rate was unavailable."
+        )
     return {
         "supervisor_decision": _dump(decision),
         "trip_spec": _dump(spec),
         "parsed_request": _dump(parsed_request),
         "needs_clarification": False,
         "clarifying_questions": [],
-        "warnings": [extraction_warning] if extraction_warning else [],
+        "warnings": supervisor_warnings,
         "llm_calls": int(state.get("llm_calls", 0)) + llm_budget.used,
+        "accommodation_booking_status": accommodation_booking_status,
+        "accommodation_price_status": accommodation_price_status,
+        "accommodation_price_inr": accommodation_price_inr,
+        "accommodation_price_text": accommodation_price_text,
+        "unsupported_budget_currency": unsupported_budget_currency,
+        "budget_original_amount": budget_original_amount,
+        "budget_original_currency": budget_original_currency,
+        "budget_conversion_status": budget_conversion_status,
+        "budget_exchange_rate": budget_exchange_rate,
+        "budget_exchange_rate_date": (
+            budget_exchange_rate_date.isoformat()
+            if budget_exchange_rate_date
+            else None
+        ),
+        "budget_exchange_source": budget_exchange_source,
+        "hotel_results": (
+            _booked_accommodation_markdown(spec)
+            if accommodation_booking_status == "booked"
+            else (
+                _accommodation_not_needed_markdown()
+                if accommodation_booking_status == "not_needed"
+                else ""
+            )
+        ),
+        "hotel_options": [],
+        "selected_hotel": None,
+        "hotel_meta": (
+            {
+                "booking_status": accommodation_booking_status,
+                "price_status": accommodation_price_status,
+            }
+            if accommodation_booking_status in {"booked", "not_needed"}
+            else {}
+        ),
         "trip_constraints": {
             "origin": spec.origin,
             "destination": spec.destination,
@@ -986,42 +1792,93 @@ def flight_agent(state: TravelState) -> dict:
 
 def hotel_agent(state: TravelState) -> dict:
     spec = _spec(state)
-    decision = SupervisorDecision.model_validate(state.get("supervisor_decision", {}))
     llm_budget = _llm_budget(state)
     research_budget = _research_budget(state)
 
-    if not decision.needs_hotel:
-        return {"hotel_results": "Hotel research skipped.", "hotel_options": [], "selected_hotel": None, "hotel_meta": {}}
+    if spec.accommodation_booking_status == "not_needed":
+        return {
+            "hotel_results": _accommodation_not_needed_markdown(),
+            "hotel_options": [],
+            "selected_hotel": None,
+            "hotel_meta": {
+                "booking_status": "not_needed",
+                "price_status": "unknown",
+            },
+        }
+
+    if spec.accommodation_booking_status == "booked":
+        return {
+            "hotel_results": _booked_accommodation_markdown(spec),
+            "hotel_options": [],
+            "selected_hotel": None,
+            "hotel_meta": {
+                "booking_status": "booked",
+                "price_status": spec.accommodation_price_status,
+            },
+        }
 
     hotels = []
     warnings = []
 
     try:
-        query = f"hotels in {spec.destination} area price per night INR {spec.start_date.isoformat()} to {spec.end_date.isoformat()}"
+        local_currency = {"tokyo": "JPY", "japan": "JPY"}.get(
+            spec.destination_key.casefold()
+        )
+        currency_query = (
+            f"{local_currency} or INR" if local_currency else "local currency or INR"
+        )
+        query = (
+            f"hotels in {spec.destination} area nightly rates in {currency_query} "
+            f"{spec.start_date.isoformat()} to {spec.end_date.isoformat()}"
+        )
         result = _run(mcp_client.tavily_search(query))
         research_budget.used += 1
         tavily_results = _get_tavily_results(result)
         if tavily_results:
             for item in tavily_results[:5]:
                 text = item.get("content", "")
-                prices = re.findall(r"(?:₹|Rs\.?|INR)\s*([\d,]+)", text)
-                for p in prices[:1]:
+                price = _extract_hotel_price(text, spec.destination_key)
+                if price is None:
+                    continue
+                original_amount, currency = price
+                exchange_rate = None
+                exchange_rate_date = None
+                exchange_source = None
+                if currency == "INR":
+                    nightly = original_amount
+                else:
                     try:
-                        nightly = float(p.replace(",", ""))
-                        total = nightly * spec.nights
-                        name_match = re.search(r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)", text)
-                        name = name_match.group(1) if name_match else "Hotel"
-                        hotels.append(HotelOption(
-                            name=name,
-                            area=spec.destination,
-                            tier=HotelTier.BUDGET if nightly < 3000 else (HotelTier.LUXURY if nightly > 8000 else HotelTier.MID),
-                            nightly_inr=nightly,
-                            total_inr=total,
-                            source_url=item.get("url", ""),
-                        ))
-                        break
-                    except Exception:
-                        pass
+                        exchange_rate, exchange_rate_date = _exchange_rate_to_inr(currency)
+                    except ExchangeRateUnavailable:
+                        warnings.append(
+                            f"Hotel rate in {currency} was skipped because its INR reference rate is unavailable."
+                        )
+                        continue
+                    nightly = round(original_amount * exchange_rate, 2)
+                    exchange_source = "Frankfurter (ECB reference rates)"
+
+                total = nightly * spec.nights
+                name_match = re.search(
+                    r"([A-Z][a-z]+(?:\s+[A-Z][a-z]+)*)", text
+                )
+                name = name_match.group(1) if name_match else "Hotel"
+                hotels.append(
+                    HotelOption(
+                        name=name,
+                        area=spec.destination,
+                        tier=HotelTier.BUDGET
+                        if nightly < 3000
+                        else (HotelTier.LUXURY if nightly > 8000 else HotelTier.MID),
+                        nightly_inr=nightly,
+                        total_inr=total,
+                        source_url=item.get("url", ""),
+                        original_nightly_amount=original_amount,
+                        original_currency=currency,
+                        exchange_rate_to_inr=exchange_rate,
+                        exchange_rate_date=exchange_rate_date,
+                        exchange_source=exchange_source,
+                    )
+                )
     except Exception as e:
         warnings.append(f"Tavily hotel search error: {e}")
 
@@ -1106,49 +1963,76 @@ def weather_agent(state: TravelState) -> dict:
     }
 
 
-def budget_agent(state: TravelState) -> dict:
-    spec = _spec(state)
-    llm_budget = _llm_budget(state)
-
-    transports = [TransportOption.model_validate(t) for t in state.get("transport_options", [])]
-    flight_schedules = [
-        FlightSchedule.model_validate(flight)
-        for flight in state.get("flight_schedules", [])
+def _collect_budget_expenses(state: TravelState, spec: TripSpec) -> dict:
+    transports = [
+        TransportOption.model_validate(item)
+        for item in state.get("transport_options", [])
     ]
-    hotels = [HotelOption.model_validate(h) for h in state.get("hotel_options", [])]
+    hotels = [
+        HotelOption.model_validate(item) for item in state.get("hotel_options", [])
+    ]
     selected_transport = state.get("selected_transport")
     selected_hotel = state.get("selected_hotel")
-
-    transport_cost = next(
-        (t.cost_inr for t in transports if t.label == selected_transport), None
+    selected_transport_option = next(
+        (item for item in transports if item.label == selected_transport), None
     )
     selected_hotel_option = next(
-        (hotel for hotel in hotels if hotel.name == selected_hotel), None
+        (item for item in hotels if item.name == selected_hotel), None
     )
-    hotel_cost = selected_hotel_option.total_inr if selected_hotel_option else None
+    transport_cost = (
+        selected_transport_option.cost_inr if selected_transport_option else None
+    )
+    hotel_price_status = "source_verified" if selected_hotel_option else "unknown"
+    if selected_hotel_option:
+        hotel_cost = selected_hotel_option.total_inr
+    elif spec.accommodation_booking_status == "booked":
+        hotel_cost = spec.accommodation_price_inr
+        hotel_price_status = spec.accommodation_price_status
+    elif spec.accommodation_booking_status == "not_needed":
+        hotel_cost = 0
+    else:
+        hotel_cost = None
 
     missing = []
     if transport_cost is None:
         missing.append("transport fare")
-    if hotel_cost is None:
+    if spec.accommodation_booking_status == "booked":
+        if hotel_cost is None:
+            if spec.accommodation_price_text:
+                missing.append(
+                    "booked accommodation cost (currency unsupported or not specified)"
+                )
+            else:
+                missing.append("booked accommodation cost (not provided)")
+        elif hotel_price_status == "user_reported_unverified":
+            missing.append(
+                "user-reported accommodation price (not independently verified)"
+            )
+    elif hotel_cost is None:
         missing.append("hotel rate")
 
     tier = selected_hotel_option.tier if selected_hotel_option else HotelTier.MID
     daily_estimates = DAILY_COST_ESTIMATES_INR[tier]
+    tier_basis = (
+        "default mid-tier daily allowance"
+        if spec.accommodation_booking_status == "not_needed"
+        else f"{tier.value} stay assumption"
+    )
     food_cost = daily_estimates["food"] * spec.travellers * spec.days
     local_transport_cost = (
         daily_estimates["local_transport"] * spec.travellers * spec.days
     )
 
     entry_stops = [
-        ItineraryStop.model_validate(stop)
-        for stop in state.get("entry_fees", [])
+        ItineraryStop.model_validate(item) for item in state.get("entry_fees", [])
     ]
     if entry_stops:
-        entry_fees_cost = sum(
-            (stop.entry_fee_inr or 0) * spec.travellers for stop in entry_stops
-        )
+        entry_fees_cost = 0
         for stop in entry_stops:
+            if stop.entry_fee_inr is None:
+                missing.append(f"entry fee at {stop.name}")
+            else:
+                entry_fees_cost += stop.entry_fee_inr * spec.travellers
             notes = (stop.notes or "").casefold()
             if re.search(
                 r"\b(?:ferry fare|boat fare|safari|ropeway|jeep|show extra|"
@@ -1164,12 +2048,12 @@ def budget_agent(state: TravelState) -> dict:
     estimates = [
         (
             f"Food: ₹{daily_estimates['food']:,} per traveller/day "
-            f"({tier.value} stay assumption) × {spec.travellers} travellers × "
+            f"({tier_basis}) × {spec.travellers} travellers × "
             f"{spec.days} days."
         ),
         (
             f"Local transport: ₹{daily_estimates['local_transport']:,} per "
-            f"traveller/day ({tier.value} stay assumption) × {spec.travellers} "
+            f"traveller/day ({tier_basis}) × {spec.travellers} "
             f"travellers × {spec.days} days."
         ),
     ]
@@ -1180,30 +2064,422 @@ def budget_agent(state: TravelState) -> dict:
             f"each of {len(unpriced_stops)} attractions without a published price."
         )
 
-    estimated_total = sum(
-        value or 0
-        for value in (
-            transport_cost,
-            hotel_cost,
-            entry_fees_cost,
-            food_cost,
-            local_transport_cost,
+    entry_prices = [stop for stop in entry_stops if stop.entry_fee_inr is not None]
+    missing_entry_prices = [
+        stop for stop in entry_stops if stop.entry_fee_inr is None
+    ]
+    estimated_entry_prices = [
+        stop for stop in entry_prices if stop.entry_fee_is_estimate
+    ]
+    researched_entry_prices = [
+        stop for stop in entry_prices if not stop.entry_fee_is_estimate
+    ]
+    if not entry_stops:
+        entry_price_note = "Entry fees: missing; no itinerary stops were available to price."
+    elif missing_entry_prices:
+        known_price_types = []
+        if researched_entry_prices:
+            known_price_types.append("researched/source-listed")
+        if estimated_entry_prices:
+            known_price_types.append("estimated")
+        known_prices_note = (
+            f" Known amounts include {' and '.join(known_price_types)} prices."
+            if known_price_types
+            else ""
+        )
+        entry_price_note = (
+            f"Entry fees: incomplete; {len(missing_entry_prices)} stop price(s) "
+            f"are missing.{known_prices_note}"
+        )
+    elif estimated_entry_prices and researched_entry_prices:
+        entry_price_note = "Entry fees: mixed researched prices and application estimates."
+    elif estimated_entry_prices:
+        entry_price_note = "Entry fees: application estimates for unpriced stops."
+    else:
+        entry_price_note = "Entry fees: researched/source-listed prices."
+
+    if selected_hotel_option:
+        hotel_pricing_note = "Hotel: researched/source-listed price."
+    elif spec.accommodation_booking_status == "booked":
+        if spec.accommodation_price_inr is not None:
+            hotel_pricing_note = (
+                "Hotel: user-reported INR price included in the partial total; "
+                "not independently verified."
+            )
+        elif spec.accommodation_price_text:
+            hotel_pricing_note = (
+                f"Hotel: user-reported {spec.accommodation_price_text}; "
+                "unverified and not converted to INR."
+            )
+        else:
+            hotel_pricing_note = (
+                "Hotel: reported booked, but no price was provided; cost is unknown."
+            )
+    elif spec.accommodation_booking_status == "not_needed":
+        hotel_pricing_note = "Hotel: not needed; no accommodation cost is included."
+    else:
+        hotel_pricing_note = "Hotel: price missing."
+
+    pricing_notes = [
+        (
+            "Transport: researched/source-listed price."
+            if transport_cost is not None
+            else "Transport: price missing."
+        ),
+        hotel_pricing_note,
+        entry_price_note,
+        "Food: estimated using the fixed daily allowance.",
+        "Local transport: estimated using the fixed daily allowance.",
+    ]
+    if spec.budget_conversion_status == "converted":
+        pricing_notes.insert(
+            0,
+            (
+                f"Trip budget: {spec.budget_original_amount:,.2f} "
+                f"{spec.budget_original_currency} converted to "
+                f"{_money(spec.budget_inr)} at 1 {spec.budget_original_currency} "
+                f"= {spec.budget_exchange_rate:,.4f} INR on "
+                f"{spec.budget_exchange_rate_date} "
+                f"({spec.budget_exchange_source}); reference rate only, "
+                "provider fees may differ."
+            ),
+        )
+
+    return {
+        "transports": transports,
+        "flight_schedules": [
+            FlightSchedule.model_validate(item)
+            for item in state.get("flight_schedules", [])
+        ],
+        "hotels": hotels,
+        "selected_transport": selected_transport,
+        "selected_hotel": selected_hotel,
+        "selected_transport_option": selected_transport_option,
+        "selected_hotel_option": selected_hotel_option,
+        "transport_inr": transport_cost,
+        "hotel_inr": hotel_cost,
+        "accommodation_price_status": hotel_price_status,
+        "entry_fees_inr": entry_fees_cost,
+        "food_inr": food_cost,
+        "local_transport_inr": local_transport_cost,
+        "daily_estimates": daily_estimates,
+        "tier": tier,
+        "entry_stops": entry_stops,
+        "estimates": estimates,
+        "pricing_notes": pricing_notes,
+        "missing": list(dict.fromkeys(missing)),
+    }
+
+
+def _calculate_base_cost(expenses: dict) -> float:
+    return sum(
+        expenses[key] or 0
+        for key in (
+            "transport_inr",
+            "hotel_inr",
+            "entry_fees_inr",
+            "food_inr",
+            "local_transport_inr",
         )
     )
-    budget = BudgetBreakdown(
-        transport_inr=transport_cost,
-        hotel_inr=hotel_cost,
-        entry_fees_inr=entry_fees_cost,
-        food_inr=food_cost,
-        local_transport_inr=local_transport_cost,
-        estimated_total_inr=estimated_total,
-        estimates=estimates,
-        feasible=(
-            None
-            if missing
-            else (spec.budget_inr is None or estimated_total <= spec.budget_inr)
+
+
+def _check_budget_feasibility(
+    total_inr: float, spec: TripSpec, missing: list[str]
+) -> dict:
+    if spec.budget_inr is None:
+        return {
+            "feasible": None,
+            "status": "incomplete" if missing else "no_budget",
+            "difference_inr": None,
+            "minimum_over_budget_inr": None,
+        }
+
+    raw_difference = spec.budget_inr - total_inr
+    difference = round(raw_difference, 2)
+    if raw_difference < 0:
+        return {
+            "feasible": False,
+            "status": "over_budget",
+            "difference_inr": difference,
+            "minimum_over_budget_inr": abs(difference),
+        }
+    if missing:
+        return {
+            "feasible": None,
+            "status": "incomplete",
+            "difference_inr": difference,
+            "minimum_over_budget_inr": None,
+        }
+    return {
+        "feasible": True,
+        "status": "within_budget",
+        "difference_inr": difference,
+        "minimum_over_budget_inr": None,
+    }
+
+
+def _largest_cost_drivers(
+    expenses: dict, contingency_inr: float, mode: str
+) -> list[str]:
+    entry_status = next(
+        note.split(":", 1)[1].strip()
+        for note in expenses["pricing_notes"]
+        if note.startswith("Entry fees:")
+    )
+    categories = [
+        ("Transport", expenses["transport_inr"], "researched/source-listed"),
+        ("Hotel", expenses["hotel_inr"], "researched/source-listed"),
+        ("Entry fees", expenses["entry_fees_inr"], entry_status),
+        ("Food", expenses["food_inr"], "estimated"),
+        ("Local transport", expenses["local_transport_inr"], "estimated"),
+    ]
+    if mode == "modular":
+        categories.append(("Contingency", contingency_inr, "estimated"))
+
+    largest = sorted(
+        (item for item in categories if item[1] is not None and item[1] > 0),
+        key=lambda item: item[1],
+        reverse=True,
+    )[:3]
+    return [
+        f"{name}: {_money(amount)} ({status})"
+        for name, amount, status in largest
+    ]
+
+
+def _calculate_contingency_buffer(base_total_inr: float) -> float:
+    return round(base_total_inr * 0.10, 2)
+
+
+def _find_cheaper_alternatives(expenses: dict, base_total_inr: float) -> list[str]:
+    alternatives = []
+    selected_transport = expenses["selected_transport_option"]
+    if selected_transport:
+        for option in expenses["transports"]:
+            if (
+                option.label != selected_transport.label
+                and option.cost_inr < selected_transport.cost_inr
+            ):
+                saving = selected_transport.cost_inr - option.cost_inr
+                alternatives.append(
+                    f"Transport: {option.label} is {_money(saving)} cheaper "
+                    "than the selected transport before contingency."
+                )
+
+    selected_hotel = expenses["selected_hotel_option"]
+    if selected_hotel:
+        spec_days = expenses["travellers"] * expenses["days"]
+        current_daily = expenses["daily_estimates"]
+        for option in expenses["hotels"]:
+            if option.name == selected_hotel.name:
+                continue
+            alternative_daily = DAILY_COST_ESTIMATES_INR[option.tier]
+            alternative_total = base_total_inr
+            alternative_total += option.total_inr - selected_hotel.total_inr
+            alternative_total += (
+                alternative_daily["food"] - current_daily["food"]
+                + alternative_daily["local_transport"]
+                - current_daily["local_transport"]
+            ) * spec_days
+            saving = round(base_total_inr - alternative_total, 2)
+            if saving > 0:
+                alternatives.append(
+                    f"Hotel: {option.name} is estimated to reduce the base trip "
+                    f"cost by {_money(saving)} (including its daily-cost tier)."
+                )
+    return alternatives
+
+
+def _generate_budget_recommendations(
+    spec: TripSpec,
+    feasible: bool | None,
+    missing: list[str],
+    alternatives: list[str],
+    mode: str,
+) -> list[str]:
+    recommendations = []
+    if alternatives:
+        recommendations.append(
+            "Compare the researched lower-cost options above; they are suggestions "
+            "and do not change the selected itinerary."
+        )
+    else:
+        recommendations.append(
+            "No lower-cost researched transport or hotel option was found for the "
+            "current selections."
+        )
+    if spec.budget_inr is None:
+        recommendations.append(
+            "Add a trip budget to compare the estimate with your spending limit."
+        )
+    elif feasible is False:
+        if missing:
+            recommendations.append(
+                "The known subtotal already exceeds the stated budget; missing costs "
+                "may increase the overrun. Review the alternatives or adjust the trip."
+            )
+        elif mode == "modular":
+            recommendations.append(
+                "The estimate including contingency exceeds the stated budget; review "
+                "the alternatives or adjust the trip requirements."
+            )
+        else:
+            recommendations.append(
+                "The estimated total exceeds the stated budget; review the alternatives "
+                "or adjust the trip requirements."
+            )
+    elif feasible is True:
+        if mode == "modular":
+            recommendations.append(
+                "The estimate including contingency is within the stated budget; keep "
+                "the contingency available for unexpected costs."
+            )
+        else:
+            recommendations.append(
+                "The estimated total is within the stated budget."
+            )
+    elif missing:
+        recommendations.append(
+            "Resolve the missing cost items before treating the budget comparison as final."
+        )
+    return recommendations
+
+
+def _explain_budget_recommendations(
+    recommendations: list[str], alternatives: list[str], llm_budget, warnings: list[str]
+) -> str | None:
+    if not alternatives:
+        return None
+    if not llm_budget.can_call():
+        warnings.append(
+            "The budget recommendation explanation was skipped because the per-plan "
+            "LLM call limit was reached; deterministic recommendations are shown."
+        )
+        return None
+    llm_budget.used += 1
+    try:
+        response = config.get_llm().invoke(
+            [
+                HumanMessage(
+                    content=(
+                        "Explain these deterministic trip-budget recommendations in "
+                        "one or two concise sentences. Do not calculate, repeat, or "
+                        "introduce prices, percentages, or numeric amounts. Do not "
+                        "claim an option is selected; the alternatives are suggestions. "
+                        "Use only these facts:\n"
+                        f"Recommendations: {json.dumps(recommendations, ensure_ascii=False)}\n"
+                        f"Researched alternatives: {json.dumps(alternatives, ensure_ascii=False)}"
+                    )
+                )
+            ]
+        )
+        content = response.content
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("The model returned an empty explanation.")
+        if re.search(r"[₹$€£]|\b\d", content):
+            raise ValueError("The model explanation included a numeric amount.")
+        return content.strip()
+    except Exception as exc:
+        warnings.append(
+            "The budget recommendation explanation could not be generated "
+            f"({type(exc).__name__}); deterministic recommendations are shown."
+        )
+        return None
+
+
+def _build_budget_report(
+    expenses: dict,
+    mode: str,
+    base_total_inr: float,
+    final_total_inr: float,
+    contingency_inr: float,
+    feasibility: dict,
+    cost_drivers: list[str],
+    alternatives: list[str],
+    recommendations: list[str],
+    recommendation_explanation: str | None,
+) -> BudgetBreakdown:
+    return BudgetBreakdown(
+        transport_inr=expenses["transport_inr"],
+        hotel_inr=expenses["hotel_inr"],
+        entry_fees_inr=expenses["entry_fees_inr"],
+        food_inr=expenses["food_inr"],
+        local_transport_inr=expenses["local_transport_inr"],
+        estimated_total_inr=final_total_inr,
+        mode=mode,
+        base_total_inr=base_total_inr,
+        contingency_rate=0.10 if mode == "modular" else 0,
+        contingency_inr=contingency_inr,
+        estimates=expenses["estimates"],
+        feasible=feasibility["feasible"],
+        budget_status=feasibility["status"],
+        budget_difference_inr=feasibility["difference_inr"],
+        minimum_over_budget_inr=feasibility["minimum_over_budget_inr"],
+        missing=expenses["missing"],
+        pricing_notes=expenses["pricing_notes"]
+        + (
+            ["Contingency: estimated at 10% of the known base cost."]
+            if mode == "modular"
+            else []
         ),
-        missing=list(dict.fromkeys(missing)),
+        cost_drivers=cost_drivers,
+        alternatives=alternatives,
+        recommendations=recommendations,
+        recommendation_explanation=recommendation_explanation,
+    )
+
+
+def budget_agent(state: TravelState) -> dict:
+    spec = _spec(state)
+    llm_budget = _llm_budget(state)
+    mode = state.get("budget_mode", "legacy")
+    if mode not in {"legacy", "modular"}:
+        raise ValueError(f"Unsupported budget mode: {mode}")
+
+    expenses = _collect_budget_expenses(state, spec)
+    expenses["travellers"] = spec.travellers
+    expenses["days"] = spec.days
+    base_total_inr = _calculate_base_cost(expenses)
+    contingency_inr = (
+        _calculate_contingency_buffer(base_total_inr) if mode == "modular" else 0
+    )
+    final_total_inr = round(base_total_inr + contingency_inr, 2)
+    feasibility = _check_budget_feasibility(
+        final_total_inr, spec, expenses["missing"]
+    )
+    alternatives = _find_cheaper_alternatives(expenses, base_total_inr)
+    recommendations = _generate_budget_recommendations(
+        spec,
+        feasibility["feasible"],
+        expenses["missing"],
+        alternatives,
+        mode,
+    )
+    cost_drivers = (
+        _largest_cost_drivers(expenses, contingency_inr, mode)
+        if feasibility["status"] == "over_budget"
+        else []
+    )
+    warnings = list(state.get("warnings", []))
+    recommendation_explanation = (
+        _explain_budget_recommendations(
+            recommendations, alternatives, llm_budget, warnings
+        )
+        if mode == "modular" and alternatives
+        else None
+    )
+    budget = _build_budget_report(
+        expenses,
+        mode,
+        base_total_inr,
+        final_total_inr,
+        contingency_inr,
+        feasibility,
+        cost_drivers,
+        alternatives,
+        recommendations,
+        recommendation_explanation,
     )
 
     itinerary_days = [
@@ -1216,26 +2492,50 @@ def budget_agent(state: TravelState) -> dict:
         "note": "Weather was unavailable during planning.",
         "days": [],
     }
+    assumptions = [
+        "Transport and researched hotel prices are source-found and may change.",
+        "Food and local transport are per-person daily estimates.",
+        "Unpriced attraction fees use an allowance; confirm ticket prices before travel.",
+        "Travel times are estimates; verify routes and opening hours before departure.",
+    ]
+    if spec.accommodation_booking_status == "booked":
+        assumptions.append(
+            "Accommodation booking status was reported by the traveler and was "
+            "not independently verified."
+        )
+        if expenses["tier"] == HotelTier.MID and not expenses["selected_hotel_option"]:
+            assumptions.append(
+                "Food and local-transport estimates use the mid-tier stay allowance "
+                "because the booked accommodation tier is unknown."
+            )
+    elif spec.accommodation_booking_status == "not_needed":
+        assumptions.append(
+            "Accommodation was explicitly marked not needed; no lodging expense "
+            "is included in the budget."
+        )
+    if mode == "modular":
+        assumptions.append(
+            "The modular budget adds a 10% contingency to the estimated base cost; "
+            "cheaper options are recommendations and do not change selections."
+        )
     plan = Plan(
         spec=spec,
-        transports=transports,
-        flight_schedules=flight_schedules,
-        selected_transport=selected_transport or "",
-        hotels=hotels,
-        selected_hotel=selected_hotel,
+        transports=expenses["transports"],
+        flight_schedules=expenses["flight_schedules"],
+        selected_transport=expenses["selected_transport"] or "",
+        hotels=expenses["hotels"],
+        selected_hotel=expenses["selected_hotel"],
         weather=WeatherSummary.model_validate(weather_data),
         itinerary=itinerary_days,
         budget=budget,
-        assumptions=[
-            "Transport and hotel prices are source-found and may change.",
-            "Food and local transport are per-person daily estimates.",
-            "Unpriced attraction fees use an allowance; confirm ticket prices before travel.",
-            "Travel times are estimates; verify routes and opening hours before departure.",
-        ],
-        warnings=list(state.get("warnings", [])),
+        assumptions=assumptions,
+        warnings=warnings,
         used_tavily=state.get("used_tavily", True),
         used_aviationstack=state.get("used_aviationstack", False),
+        accommodation_booking_status=spec.accommodation_booking_status,
+        accommodation_price_status=expenses["accommodation_price_status"],
     )
+    budget_results = _budget_markdown(budget)
     approval_request = f"""
 # {spec.destination} Trip Plan (Draft for Approval)
 
@@ -1256,14 +2556,15 @@ def budget_agent(state: TravelState) -> dict:
 {state.get('itinerary', 'No itinerary')}
 
 ## Budget
-{_budget_markdown(budget)}
+{budget_results}
 """.strip()
 
     return {
         "budget": _dump(budget),
-        "budget_results": _budget_markdown(budget),
+        "budget_results": budget_results,
         "plan": _dump(plan),
         "approval_request": approval_request,
+        "warnings": warnings,
         "llm_calls": int(state.get("llm_calls", 0)) + llm_budget.used,
     }
 
@@ -1693,13 +2994,13 @@ def route_after_trip_confirmation(state: TravelState) -> str:
 
 def route_after_flight(state: TravelState) -> str:
     decision = SupervisorDecision.model_validate(state.get("supervisor_decision", {}))
-    if decision.needs_hotel:
-        return "hotel_agent"
-    if decision.needs_weather:
-        return "weather_agent"
-    if decision.needs_itinerary:
-        return "itinerary_agent"
-    return "budget_agent"
+    if _accommodation_booking_status(state) in {"booked", "not_needed"}:
+        if decision.needs_weather:
+            return "weather_agent"
+        if decision.needs_itinerary:
+            return "itinerary_agent"
+        return "budget_agent"
+    return "hotel_agent"
 
 
 def route_after_hotel(state: TravelState) -> str:

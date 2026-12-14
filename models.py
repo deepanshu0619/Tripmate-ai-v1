@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -83,6 +83,11 @@ class HotelOption(BaseModel):
     total_inr: float
     source_url: str
     amenities: list[str] = []
+    original_nightly_amount: Optional[float] = None
+    original_currency: Optional[str] = None
+    exchange_rate_to_inr: Optional[float] = None
+    exchange_rate_date: Optional[date] = None
+    exchange_source: Optional[str] = None
 
 
 class WeatherDay(BaseModel):
@@ -126,9 +131,23 @@ class BudgetBreakdown(BaseModel):
     food_inr: Optional[float] = None
     local_transport_inr: Optional[float] = None
     estimated_total_inr: float
+    mode: Literal["legacy", "modular"] = "legacy"
+    base_total_inr: Optional[float] = None
+    contingency_rate: float = 0
+    contingency_inr: float = 0
     estimates: list[str] = []
     feasible: Optional[bool] = None
+    budget_status: Literal[
+        "within_budget", "over_budget", "incomplete", "no_budget"
+    ] = "no_budget"
+    budget_difference_inr: Optional[float] = None
+    minimum_over_budget_inr: Optional[float] = None
     missing: list[str] = []
+    pricing_notes: list[str] = []
+    cost_drivers: list[str] = []
+    alternatives: list[str] = []
+    recommendations: list[str] = []
+    recommendation_explanation: Optional[str] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -160,8 +179,25 @@ class TripSpec(BaseModel):
     nights: int
     travellers: int
     budget_inr: Optional[float] = None
+    unsupported_budget_currency: Optional[str] = None
+    budget_original_amount: Optional[float] = None
+    budget_original_currency: Optional[str] = None
+    budget_conversion_status: Literal[
+        "not_needed", "converted", "unavailable"
+    ] = "not_needed"
+    budget_exchange_rate: Optional[float] = None
+    budget_exchange_rate_date: Optional[date] = None
+    budget_exchange_source: Optional[str] = None
     preference: TravelPreference = TravelPreference.BALANCED
     special_preferences: list[str] = []
+    accommodation_booking_status: Literal[
+        "booked", "not_booked", "not_needed", "unspecified", "partial", "ambiguous"
+    ] = "unspecified"
+    accommodation_price_inr: Optional[float] = None
+    accommodation_price_text: Optional[str] = None
+    accommodation_price_status: Literal[
+        "unknown", "user_reported_unverified"
+    ] = "unknown"
 
 
 class Plan(BaseModel):
@@ -178,6 +214,12 @@ class Plan(BaseModel):
     warnings: list[str] = []
     used_tavily: bool = False
     used_aviationstack: bool = False
+    accommodation_booking_status: Literal[
+        "booked", "not_booked", "not_needed", "unspecified", "partial", "ambiguous"
+    ] = "unspecified"
+    accommodation_price_status: Literal[
+        "unknown", "user_reported_unverified", "source_verified"
+    ] = "unknown"
 
 
 class ParsedRequest(BaseModel):
@@ -189,9 +231,26 @@ class ParsedRequest(BaseModel):
     days: Optional[int] = None
     nights: Optional[int] = None
     budget_inr: Optional[float] = None
+    unsupported_budget_currency: Optional[str] = None
+    budget_original_amount: Optional[float] = None
+    budget_original_currency: Optional[str] = None
+    budget_conversion_status: Literal[
+        "not_needed", "converted", "unavailable"
+    ] = "not_needed"
+    budget_exchange_rate: Optional[float] = None
+    budget_exchange_rate_date: Optional[str] = None
+    budget_exchange_source: Optional[str] = None
     preference: Optional[TravelPreference] = None
     special_preferences: list[str] = []
     clarifying_questions: list[str] = []
+    accommodation_booking_status: Literal[
+        "booked", "not_booked", "not_needed", "unspecified", "partial", "ambiguous"
+    ] = "unspecified"
+    accommodation_price_inr: Optional[float] = None
+    accommodation_price_text: Optional[str] = None
+    accommodation_price_status: Literal[
+        "unknown", "user_reported_unverified"
+    ] = "unknown"
 
 
 class SupervisorDecision(BaseModel):

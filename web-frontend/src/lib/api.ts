@@ -157,13 +157,55 @@ export interface PlannerMessage {
   created_at: string;
 }
 
+export type AccommodationBookingStatus =
+  | "booked"
+  | "not_booked"
+  | "not_needed"
+  | "unspecified"
+  | "partial"
+  | "ambiguous";
+
+export type AccommodationPriceStatus =
+  | "unknown"
+  | "user_reported_unverified"
+  | "source_verified";
+
+export interface AccommodationSummary {
+  bookingStatus: AccommodationBookingStatus;
+  priceStatus: AccommodationPriceStatus;
+  priceInr: number | null;
+  reportedPrice: string | null;
+}
+
 export interface PlannerResult {
   conversationId: string;
   stage: "confirmation" | "draft" | "clarification" | "final";
   text: string;
   plan: Record<string, unknown> | null;
   awaitingApproval: boolean;
+  budgetMode: PlannerBudgetMode;
+  accommodation?: AccommodationSummary;
+  budgetStatus?: "within_budget" | "over_budget" | "incomplete" | "no_budget" | null;
 }
+
+export type PlannerBudgetMode = "legacy" | "modular";
+
+export interface LegacyTravelResponse extends PlannerResult {
+  thread_id: string;
+  answer: string;
+  flight_results: string;
+  hotel_results: string;
+  itinerary: string;
+  llm_calls: number;
+}
+
+export const travelApi = {
+  create: (query: string, budgetMode: PlannerBudgetMode = "legacy") =>
+    api.post<LegacyTravelResponse>("/api/travel", {
+      query,
+      budget_mode: budgetMode,
+    }),
+};
 
 export interface PlannerConversationDetail extends PlannerResult {
   conversation: PlannerConversation;
@@ -188,8 +230,11 @@ export interface PlannerMapResponse {
 
 export const plannerApi = {
   list: () => api.get<PlannerConversation[]>("/api/planner/conversations"),
-  createPlan: (query: string) =>
-    api.post<PlannerResult>("/api/planner/plan", { query }),
+  createPlan: (query: string, budgetMode: PlannerBudgetMode) =>
+    api.post<PlannerResult>("/api/planner/plan", {
+      query,
+      budget_mode: budgetMode,
+    }),
   mapLocations: (destination: string, places: PlannerMapStop[]) =>
     api.post<PlannerMapResponse>("/api/planner/map-locations", {
       destination,
